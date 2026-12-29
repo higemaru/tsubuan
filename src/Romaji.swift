@@ -1,0 +1,174 @@
+import Cocoa
+
+/// 末尾から、ASCII の印字文字（! から ~ まで。スペースは含まない）が続く長さを返す
+func trailingRomajiLength(_ text: String) -> Int {
+    text.utf16.reversed().prefix { (0x21...0x7E).contains($0) }.count
+}
+
+/// 変換エンジンに渡す前の下ごしらえ
+/// - 末尾や記号の前の n を「ん」にする（nihon → nihonn）
+/// - 文字に続く記号を日本語の記号にする（3.14 のような数字の後ろは変えない）
+func normalizeRomaji(_ romaji: String) -> String {
+    let symbols: [Character: Character] = ["-": "ー", ",": "、", ".": "。", "!": "！", "?": "？"]
+    let brackets: [Character: Character] = ["[": "「", "]": "」"]
+    var out: [Character] = []
+
+    // n が奇数個で終わっていたら、一つ足して「ん」を確定させる
+    func closeN() {
+        if out.reversed().prefix(while: { $0 == "n" }).count % 2 == 1 { out.append("n") }
+    }
+
+    for c in romaji {
+        if c.isLetter {
+            out.append(c)
+            continue
+        }
+        let afterN = out.last == "n"
+        closeN()
+        if c == "'", afterN { continue } // kin'en → きんえん
+        let afterKana = out.last.map { $0.isLetter || "ー！？」".contains($0) } ?? false
+        out.append(brackets[c] ?? (afterKana ? symbols[c] : nil) ?? c)
+    }
+    closeN()
+    return String(out)
+}
+
+/// エンジンの候補の後ろに、plain（ひらがな、カタカナ、元のローマ字）を足す
+/// - かなだけの候補は、第一候補でない限り、漢字の候補より後ろに回す
+/// - plainLast なら、第一候補でも後ろに回す（逆回りが、必ずカタカナ、ひらがなの順になるように）
+func arrangeCandidates(_ texts: [String], plain: [String], limit: Int, plainLast: Bool) -> [String] {
+    let first = plainLast ? [] : Array(texts.prefix(1))
+    var seen = Set<String>()
+    let head = (first + texts.filter { !plain.contains($0) }).filter { seen.insert($0).inserted }.prefix(limit)
+    return head + plain.filter { seen.insert($0).inserted }
+}
+
+func selfTest() -> Bool {
+    let lengths: [(String, Int)] = [
+        ("asita", 5), ("今日はasita", 5), ("foo bar", 3), ("a\nkyou", 4),
+        ("sa-ba-,", 7), ("日本語", 0), ("asita ", 0), ("", 0), ("😀abc", 3),
+    ]
+    let romaji: [(String, String)] = [
+        ("asita", "asita"), ("nihon", "nihonn"), ("nihonn", "nihonn"), ("hon.", "honn。"),
+        ("sa-ba-,", "saーbaー、"), ("kin'en", "kinnenn"),("3.14", "3.14"), ("[hai]", "「hai」"),
+        ("minna", "minna"), ("-1", "-1"),
+    ]
+    let failedLengths = lengths.filter { trailingRomajiLength($0.0) != $0.1 }.map { "\($0)" }
+    let failedRomaji = romaji.filter { normalizeRomaji($0.0) != $0.1 }.map { "\($0) → \(normalizeRomaji($0.0))" }
+    // 設定ファイルの中身、変換キー、問題の数
+    let settings: [(String, Set<String>, Int)] = [
+        ("", ["ctrl+;"], 0), ("convert_key = cmd+space\n", ["cmd+space"], 0),
+        ("# メモ\nconvert_key=Shift+Space, ctrl+space # 比較中", ["shift+space", "ctrl+space"], 0),
+        ("convert_key = ctrl+', ctrl+comma\nlog_keys = on", ["ctrl+'", "ctrl+comma"], 0),
+        ("convert_key = f13", ["ctrl+;"], 1), ("convert_key = shift+space, f13", ["shift+space"], 1),
+        ("convert_key =", ["ctrl+;"], 1), ("key = shift+space", ["ctrl+;"], 1),
+        ("convert_key = shift+j", ["ctrl+;"], 1), ("convert_key = space", ["ctrl+;"], 1),
+    ]
+    let failedSettings = settings.filter {
+        let result = Settings.parse($0.0)
+        return Set(result.convertKeys.map(\.name)) != $0.1 || result.problems.count != $0.2
+    }.map { "\($0.0) → \(Settings.parse($0.0))" }
+    // 押したキーと、設定ファイルでの書き方が対応するか
+    let keys: [(NSEvent.ModifierFlags, String, String)] = [
+        (.option, " ", "opt+space"), (.option, "j", "opt+j"), ([.option, .capsLock], "J", "opt+j"),
+        (.control, "'", "ctrl+'"), (.control, ",", "ctrl+comma"), ([.control, .shift], ";", "shift+ctrl+;"),
+    ]
+    let failedKeys = keys.filter {
+        KeyCombo(modifiers: $0.0, character: $0.1) != KeyCombo(name: $0.2)
+    }.map { "\($0)" }
+    // 設定した変換キー、押したキー、候補を送る向き
+    let steps: [(String, String, Int?)] = [
+        ("ctrl+;", "ctrl+;", 1), ("ctrl+;", "ctrl+shift+;", -1), ("opt+space", "opt+shift+space", -1),
+        ("ctrl+;, ctrl+shift+;", "ctrl+shift+;", 1), ("ctrl+shift+;", "ctrl+;", nil),
+        ("shift+space", "shift+space", 1), ("ctrl+;", "opt+shift+;", nil),
+    ]
+    let failedSteps = steps.filter {
+        Settings.parse("convert_key = \($0.0)").step(for: KeyCombo(name: $0.1)!) != $0.2
+    }.map { "\($0)" }
+    // エンジンの候補、plain、plainLast、並べた結果
+    let kana = ["てれび", "テレビ", "terebi"]
+    let arranged: [([String], [String], Bool, [String])] = [
+        (["テレビ", "照れ日", "てれび"], kana, false, ["テレビ", "照れ日", "てれび", "terebi"]),
+        (["テレビ", "照れ日", "てれび"], kana, true, ["照れ日", "てれび", "テレビ", "terebi"]),
+        (["照れ日", "照れ日", "照れ火", "照れ美"], kana, false, ["照れ日", "照れ火", "てれび", "テレビ", "terebi"]),
+        ([], kana, true, kana), (["3"], ["3", "3", "3"], true, ["3"]),
+    ]
+    let failedArranged = arranged.filter {
+        arrangeCandidates($0.0, plain: $0.1, limit: 2, plainLast: $0.2) != $0.3
+    }.map { "\($0)" }
+    // 一覧が出ている間のキー（キーの番号、修飾キーと文字）
+    let actions: [(UInt16, NSEvent.ModifierFlags, String, CandidateAction?)] = [
+        (126, [], "\u{F700}", .previous), (125, [], "\u{F701}", .next), (36, [], "\r", .commit), (76, [], "\u{3}", .commit),
+        (53, [], "\u{1B}", .cancel), (46, .control, "m", .commit), (38, .control, "j", .commit),
+        (45, .control, "n", .next), (35, .control, "p", .previous),
+        (123, [], "\u{F702}", .left), (124, [], "\u{F703}", .right),
+        (123, .shift, "\u{F702}", .shrink), (124, .shift, "\u{F703}", .extend), (126, .shift, "\u{F700}", nil),
+        (123, .option, "\u{F702}", nil), (18, [], "1", nil), (36, .shift, "\r", nil), (38, [], "j", nil), (125, .command, "\u{F701}", nil),
+    ]
+    let failedActions = actions.filter {
+        CandidateAction(keyCode: $0.0, key: KeyCombo(modifiers: $0.1, character: $0.2)) != $0.3
+    }.map { "\($0)" }
+    // 一覧の位置。下、入りきらず上、右端、左の画面
+    let size = NSSize(width: 100, height: 200)
+    let screen = NSRect(x: 0, y: 0, width: 1000, height: 800)
+    let origins: [(NSRect, NSRect, NSPoint)] = [
+        (NSRect(x: 50, y: 500, width: 10, height: 20), screen, NSPoint(x: 50, y: 296)),
+        (NSRect(x: 50, y: 100, width: 10, height: 20), screen, NSPoint(x: 50, y: 124)),
+        (NSRect(x: 980, y: 500, width: 10, height: 20), screen, NSPoint(x: 900, y: 296)),
+        (NSRect(x: -500, y: 500, width: 0, height: 20), screen.offsetBy(dx: -1000, dy: 0), NSPoint(x: -500, y: 296)),
+    ]
+    let failedOrigins = origins.filter {
+        candidateWindowOrigin(anchor: $0.0, size: size, screen: $0.1) != $0.2
+    }.map { "\($0)" }
+    // 一覧で隠さない範囲。同じ行、折り返し、片方だけ
+    let line = NSRect(x: 221, y: 465, width: 1, height: 19)
+    let first = NSRect(x: 200, y: 484, width: 7, height: 19)
+    let anchors: [(NSRect?, NSRect?, NSRect?)] = [
+        (first, line, NSRect(x: 200, y: 465, width: 1, height: 19)),
+        (first.offsetBy(dx: 0, dy: 19), line, line), (nil, line, line), (nil, nil, nil),
+        (first, nil, NSRect(x: 200, y: 465, width: 7, height: 38)),
+    ]
+    let failedAnchors = anchors.filter { candidateAnchor(first: $0.0, line: $0.1) != $0.2 }.map { "\($0)" }
+    let failedClauses = clauseTests()
+    let failed = failedLengths + failedRomaji + failedSettings + failedKeys + failedSteps + failedArranged
+        + failedActions + failedOrigins + failedAnchors + failedClauses.failed
+    let count = lengths.count + romaji.count + settings.count + keys.count + steps.count + arranged.count
+        + actions.count + origins.count + anchors.count + failedClauses.count
+    print(failed.isEmpty ? "selftest OK (\(count))" : "selftest NG: \(failed)")
+    return failed.isEmpty
+}
+
+/// 文節の操作。変換の代わりに、手がかりと読みをそのまま並べて返し、何が渡ったかを見る
+private func clauseTests() -> (failed: [String], count: Int) {
+    let convert: ClauseList.Convert = { ["[\($1)|\($0)|\($2)]", $0] }
+    let start = makeClauses([("今日", 3), ("サーバー", 4), ("へ", 1)], reading: "きょうさーばーへ")
+    func run(_ focus: Int, _ body: (inout ClauseList) -> Void) -> ClauseList {
+        var list = ClauseList(start, focus: focus)
+        body(&list)
+        return list
+    }
+    func readings(_ list: ClauseList) -> String { list.clauses.map(\.reading).joined(separator: "/") }
+    let shrunk = run(0) { _ = $0.resize(by: -1, convert) }
+    let loaded = run(1) { $0.loadCandidates(convert) }
+    let checks: [(String, Bool)] = [
+        ("読みの切り出し", start.map(\.reading) == ["きょう", "さーばー", "へ"]),
+        ("文字数が合わない", makeClauses([("今日", 2)], reading: "きょう") == [Clause(reading: "きょう", text: "今日")]),
+        ("候補がない", makeClauses([], reading: "あ") == [Clause(reading: "あ", text: "あ")]),
+        ("端から反対側へ", run(2) { $0.moveFocus(by: 1) }.focus == 0 && run(0) { $0.moveFocus(by: -1) }.focus == 2),
+        ("文節の位置", run(2) { _ in }.focusOffset == 6),
+        ("候補を用意しても表記は同じ", loaded.text == "今日サーバーへ" && loaded.focused.index == 0),
+        ("候補に渡す前後の文", loaded.focused.candidates == ["サーバー", "[今日|さーばー|へ]", "さーばー"]),
+        ("候補を戻ると最後へ", run(1) { $0.loadCandidates(convert); $0.moveCandidate(by: -1) }.text == "今日さーばーへ"),
+        ("縮める", readings(shrunk) == "きょ/うさーばー/へ" && shrunk.clauses[2].text == "へ"),
+        ("縮めた時に渡す前後の文", shrunk.clauses[0].text == "[|きょ|うさーばーへ]"
+            && shrunk.clauses[1].text == "[[|きょ|うさーばーへ]|うさーばー|へ]"),
+        ("伸ばす", readings(run(0) { _ = $0.resize(by: 1, convert) }) == "きょうさ/ーばー/へ"),
+        ("伸ばして次がなくなる", readings(run(1) { _ = $0.resize(by: 1, convert) }) == "きょう/さーばーへ"),
+        ("末尾は伸ばせない", readings(run(2) { if $0.resize(by: 1, convert) { $0.moveFocus(by: 1) } }) == "きょう/さーばー/へ"),
+        ("1 文字は縮められない", { var l = ClauseList(start, focus: 2); return !l.resize(by: -1, convert) }()),
+        ("末尾を縮めると増える", readings(run(1) {
+            _ = $0.resize(by: 1, convert); _ = $0.resize(by: -1, convert)
+        }) == "きょう/さーばー/へ"),
+    ]
+    return (checks.filter { !$0.1 }.map { "文節: \($0.0)" }, checks.count)
+}

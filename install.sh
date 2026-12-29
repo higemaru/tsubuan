@@ -1,0 +1,103 @@
+#!/bin/bash
+# 使い方: ./install.sh            ビルドして ~/Library/Input Methods に設置
+#         ./install.sh build      ビルドだけ
+#         ./install.sh uninstall  削除
+set -euo pipefail
+cd "$(dirname "$0")"
+
+NAME=Tsubuan
+BUILD_DIR="${BUILD_DIR:-$PWD/build}"
+APP="$BUILD_DIR/$NAME.app"
+DEST_DIR="$HOME/Library/Input Methods"
+DEST="$DEST_DIR/$NAME.app"
+
+# 変換用のモデル Zenzai（約 74 MB、CC BY-SA 4.0）。大きいのでリポジトリには入れない
+MODEL_DIR="$HOME/Library/Application Support/$NAME"
+MODEL="$MODEL_DIR/zenz.gguf"
+MODEL_URL="https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf/resolve/main/ggml-model-Q5_K_M.gguf"
+MODEL_SHA256=29c223d4c23327b80fd13ebb5ab2555057a46317997d5da391584ffbef0db673
+
+CONFIG="$HOME/.config/tsubuan/config"
+
+# 設定ファイルがなければ、既定の内容で作る。あれば触らない
+write_config() {
+    if [ -e "$CONFIG" ]; then return; fi
+    mkdir -p "$(dirname "$CONFIG")"
+    cat > "$CONFIG" <<'EOF'
+# 書き換えたら、次のキー入力から効く
+
+# 変換キー。ctrl / opt / shift / cmd と文字を + でつなぐ。カンマ区切りで複数書ける
+# 例: ctrl+;, opt+space, opt+j（カンマは comma、+ は plus、# は hash と書く）
+convert_key = ctrl+;
+
+# 調査用。on にすると、IME に届いた Ctrl・Opt・Cmd との組み合わせをログに出す
+log_keys = off
+EOF
+    echo "設定ファイルを作った: $CONFIG"
+}
+
+stop_ime() { pkill -x "$NAME" 2>/dev/null || true; }
+
+check_model() { echo "$MODEL_SHA256  $1" | shasum -a 256 -c - >/dev/null 2>&1; }
+
+fetch_model() {
+    if [ -f "$MODEL" ] && check_model "$MODEL"; then return; fi
+    echo "変換用のモデルを取得する（約 74 MB）"
+    mkdir -p "$MODEL_DIR"
+    curl -fL --progress-bar -o "$MODEL.part" "$MODEL_URL"
+    if ! check_model "$MODEL.part"; then
+        rm -f "$MODEL.part"
+        echo "モデルのハッシュが合わない。中止する" >&2
+        exit 1
+    fi
+    mv "$MODEL.part" "$MODEL"
+}
+
+build() {
+    local args=(-c release --scratch-path "$BUILD_DIR/swift" -Xcxx -xobjective-c++)
+    swift build "${args[@]}"
+    local bin
+    bin="$(swift build "${args[@]}" --show-bin-path)"
+
+    rm -rf "$APP"
+    mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
+    cp src/Info.plist "$APP/Contents/Info.plist"
+    cp "$bin/$NAME" "$APP/Contents/MacOS/"
+    cp -R "$bin"/*.bundle "$APP/Contents/Resources/"
+    cp -R "$bin/ZenzBackend.framework" "$APP/Contents/Frameworks/"
+    codesign --force --sign - "$APP/Contents/Frameworks/ZenzBackend.framework"
+    codesign --force --sign - "$APP"
+    "$APP/Contents/MacOS/$NAME" --selftest
+}
+
+case "${1:-install}" in
+build)
+    build
+    ;;
+install)
+    fetch_model
+    build
+    write_config
+    mkdir -p "$DEST_DIR"
+    stop_ime
+    rm -rf "$DEST"
+    cp -R "$APP" "$DEST"
+    "$DEST/Contents/MacOS/$NAME" --register
+    # モデルの初回の読み込みは時間がかかるので、ここで済ませておく
+    echo "変換を試す（初回は 10 秒以上かかることがある）"
+    "$DEST/Contents/MacOS/$NAME" --convert asitahakittoiihininaru 2>/dev/null
+    echo "設置した: $DEST"
+    echo "初回は、システム設定 → キーボード → 入力ソースの「編集」→「+」→ 日本語 で $NAME を追加する"
+    echo "一覧に出ない時は、一度ログアウトする"
+    ;;
+uninstall)
+    stop_ime
+    rm -rf "$DEST" "$MODEL_DIR"
+    echo "削除した。入力ソースの一覧に残っていたら「-」で外す"
+    echo "設定ファイルは残してある: $CONFIG"
+    ;;
+*)
+    echo "使い方: $0 [install|build|uninstall]" >&2
+    exit 1
+    ;;
+esac

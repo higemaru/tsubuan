@@ -1,0 +1,99 @@
+import Cocoa
+
+/// 修飾キーと文字の組み合わせ。設定ファイルには `opt+space` や `ctrl+'` のように書く
+struct KeyCombo: Hashable {
+    private static let modifierNames: [(name: String, flag: NSEvent.ModifierFlags)] = [
+        ("ctrl", .control), ("opt", .option), ("shift", .shift), ("cmd", .command),
+    ]
+    /// そのまま書くと、区切りやコメントと紛れる文字
+    private static let characterNames = ["space": " ", "comma": ",", "plus": "+", "hash": "#"]
+
+    let modifiers: UInt
+    /// 修飾キーを除いた文字。キーの位置ではなく文字で見るので、配列が違っても J は J になる
+    let character: String
+
+    init(modifiers: NSEvent.ModifierFlags, character: String) {
+        self.modifiers = modifiers.intersection([.control, .command, .option, .shift]).rawValue
+        self.character = character.lowercased()
+    }
+
+    init(event: NSEvent) {
+        self.init(modifiers: event.modifierFlags, character: event.characters(byApplyingModifiers: []) ?? "")
+    }
+
+    init?(name: String) {
+        var parts = name.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let last = parts.popLast(), !parts.isEmpty else { return nil }
+        var flags: NSEvent.ModifierFlags = []
+        for part in parts {
+            guard let flag = Self.modifierNames.first(where: { $0.name == part })?.flag else { return nil }
+            flags.insert(flag)
+        }
+        guard let character = Self.characterNames[last] ?? (last.count == 1 ? last : nil) else { return nil }
+        // Shift だけとの組み合わせは、スペース以外だと大文字や記号が打てなくなる
+        if flags == .shift, character != " " { return nil }
+        self.init(modifiers: flags, character: character)
+    }
+
+    var flags: NSEvent.ModifierFlags { NSEvent.ModifierFlags(rawValue: modifiers) }
+
+    var name: String {
+        let key = Self.characterNames.first { $0.value == character }?.key ?? character
+        return (Self.modifierNames.filter { flags.contains($0.flag) }.map(\.name) + [key]).joined(separator: "+")
+    }
+}
+
+struct Settings {
+    var convertKeys: Set<KeyCombo> = [KeyCombo(modifiers: .control, character: ";")]
+    /// 調査用。IME に届いた、Ctrl・Opt・Cmd との組み合わせをログに出す
+    var logKeys = false
+    /// 読めなかった行や値。ログに出す
+    var problems: [String] = []
+
+    /// 候補を送る向き。変換キーなら 1、それに Shift を足したキーなら -1、どちらでもなければ nil
+    func step(for key: KeyCombo) -> Int? {
+        if convertKeys.contains(key) { return 1 }
+        guard key.flags.contains(.shift) else { return nil }
+        let base = KeyCombo(modifiers: key.flags.subtracting(.shift), character: key.character)
+        return convertKeys.contains(base) ? -1 : nil
+    }
+
+    static let url = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".config/tsubuan/config")
+
+    private static var lastProblems: [String] = []
+
+    /// 毎回読み直すので、ファイルを書き換えたら次のキー入力から効く。ファイルがなければ既定値
+    static func load() -> Settings {
+        let settings = (try? String(contentsOf: url, encoding: .utf8)).map(parse) ?? Settings()
+        if settings.problems != lastProblems {
+            lastProblems = settings.problems
+            settings.problems.forEach { log("設定ファイル: \($0)") }
+        }
+        return settings
+    }
+
+    static func parse(_ text: String) -> Settings {
+        var settings = Settings()
+        for (number, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            let body = line.prefix { $0 != "#" }.trimmingCharacters(in: .whitespacesAndNewlines)
+            if body.isEmpty { continue }
+            let pair = body.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            switch (pair.first, pair.count) {
+            case ("convert_key", 2):
+                let names = pair[1].split(separator: ",").map(String.init)
+                let keys = names.compactMap(KeyCombo.init(name:))
+                if keys.count != names.count || keys.isEmpty {
+                    settings.problems.append("\(number + 1) 行目に、使えないキーがある")
+                }
+                // 全部読めない時は、変換できなくならないように既定値のままにする
+                if !keys.isEmpty { settings.convertKeys = Set(keys) }
+            case ("log_keys", 2):
+                settings.logKeys = pair[1] == "on"
+            default:
+                settings.problems.append("\(number + 1) 行目が読めない")
+            }
+        }
+        return settings
+    }
+}
