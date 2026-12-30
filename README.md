@@ -113,9 +113,9 @@ convert_key = ctrl+;
 ```
 
 - `ctrl`、`opt`、`shift`、`cmd` と文字を `+` でつなぎます。`opt+space, ctrl+'` のように、カンマ区切りで複数設定可能です。
-  - スペースは `space`、カンマは `comma`、`+` は `plus`、`#` は `hash` と記述することで変換キーとして指定可能です（例: `ctrl+comma`）
+  - スペースは `space`、カンマは `comma` と記述します（例: `ctrl+comma`）。Shift を押して入力する記号は、`shift` と元のキーで記述します（例: US 配列の `#` は `ctrl+shift+3`）
   - `shift` だけとの組み合わせは `space` のみです
-- `shift+space` 以外の設定は、shift と組み合わせると逆回りになります（`ctrl+;` なら Ctrl+Shift+;）。`shift+space` に逆回りはありません
+- `shift` を含まない設定は、Shift を押しながらの場合は変換が逆回りになります（`ctrl+;` なら Ctrl+Shift+;）。`shift` を含む設定に逆回りはありません
 
 アプリや macOS が優先して使ってしまうキーもありますのでご留意ください。
 

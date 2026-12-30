@@ -1,4 +1,4 @@
-// モードレス IME の試作。
+// macOS 用のモードレス日本語 IME。
 // ローマ字のまま打って変換キー（既定は Ctrl+;）を押すと、カーソル直前のローマ字を日本語に変換する。
 
 import Carbon
@@ -85,7 +85,12 @@ case "--clauses":
     // 例: Tsubuan --clauses kyouhahaishaniiku '>-+.'
     Converter.shared.warmUp {
         let converted = Converter.shared.candidates(for: arguments.dropFirst().first ?? "", leftContext: nil)
-        var list = ClauseList(converted.clauses[converted.texts[0]] ?? [], focus: 0)
+        // 記号一文字などには、文節がない
+        guard let clauses = converted.clauses[converted.texts[0]], !clauses.isEmpty else {
+            print("文節に分けられません")
+            exit(1)
+        }
+        var list = ClauseList(clauses, focus: 0)
         let convert: ClauseList.Convert = { Converter.shared.clauseCandidates(for: $0, left: $1, right: $2) }
         func show(_ key: Character) {
             let began = ContinuousClock.now

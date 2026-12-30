@@ -28,7 +28,7 @@ write_config() {
 # 書き換えたら、次のキー入力から効く
 
 # 変換キー。ctrl / opt / shift / cmd と文字を + でつなぐ。カンマ区切りで複数書ける
-# 例: ctrl+;, opt+space, opt+j（カンマは comma、+ は plus、# は hash と書く）
+# 例: ctrl+;, opt+space, opt+j（カンマは comma と書く。Shift で出す記号は ctrl+shift+3 のように書く）
 convert_key = ctrl+;
 
 # ログ（~/Library/Logs/tsubuan.log）に残す種類。debug / info / warn / error のどれか。指定したものより重いものも残る

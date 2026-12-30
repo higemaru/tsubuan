@@ -10,7 +10,7 @@ func trailingRomajiLength(_ text: String) -> Int {
     text.utf16.reversed().prefix { (0x21...0x7E).contains($0) }.count
 }
 
-/// カーソルの前の文章を、変換するローマ字と、手がかりにする文章（同じ行の直前）に分ける
+/// カーソルの前の文章を、変換するローマ字と、手がかりにする文章（同じ行の直前。行の先頭なら、直前の空でない行）に分ける
 func splitTarget(_ text: String) -> (romaji: String, context: String?) {
     let split = text.utf16.count - trailingRomajiLength(text)
     let line = (text as NSString).substring(to: split).split(whereSeparator: \.isNewline).last
