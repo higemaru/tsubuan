@@ -26,7 +26,7 @@ case "--selftest":
 
 case "--register":
     let status = TISRegisterInputSource(Bundle.main.bundleURL as CFURL)
-    print(status == noErr ? "入力ソースとして登録した" : "登録に失敗: \(status)")
+    print(status == noErr ? "入力ソースとして登録しました" : "入力ソース登録に失敗: \(status)")
     exit(status == noErr ? 0 : 1)
 
 case "--convert":
@@ -45,7 +45,7 @@ case "--convert":
 
 case "--clauses":
     // 動作確認用。先頭の文節から、> < で移り、+ - で伸び縮み、. で次の候補
-    // 例: Tsubuan --clauses kyouhaishaniiku '>-+.'
+    // 例: Tsubuan --clauses kyouhahaishaniiku '>-+.'
     Converter.shared.warmUp {
         let converted = Converter.shared.candidates(for: arguments.dropFirst().first ?? "", leftContext: nil)
         var list = ClauseList(converted.clauses[converted.texts[0]] ?? [], focus: 0)

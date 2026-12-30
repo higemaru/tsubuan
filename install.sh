@@ -18,6 +18,7 @@ MODEL_URL="https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf/resolve/main/g
 MODEL_SHA256=29c223d4c23327b80fd13ebb5ab2555057a46317997d5da391584ffbef0db673
 
 CONFIG="$HOME/.config/tsubuan/config"
+LOG="$HOME/Library/Logs/tsubuan.log"
 
 # 設定ファイルがなければ、既定の内容で作る。あれば触らない
 write_config() {
@@ -30,10 +31,10 @@ write_config() {
 # 例: ctrl+;, opt+space, opt+j（カンマは comma、+ は plus、# は hash と書く）
 convert_key = ctrl+;
 
-# 調査用。on にすると、IME に届いた Ctrl・Opt・Cmd との組み合わせをログに出す
+# 調査用。on にすると、IME に届いた Ctrl・Opt・Cmd との組み合わせをログ（~/Library/Logs/tsubuan.log）に出す
 log_keys = off
 EOF
-    echo "設定ファイルを作った: $CONFIG"
+    echo "設定ファイルを作成しました: $CONFIG"
 }
 
 stop_ime() { pkill -x "$NAME" 2>/dev/null || true; }
@@ -42,18 +43,23 @@ check_model() { echo "$MODEL_SHA256  $1" | shasum -a 256 -c - >/dev/null 2>&1; }
 
 fetch_model() {
     if [ -f "$MODEL" ] && check_model "$MODEL"; then return; fi
-    echo "変換用のモデルを取得する（約 74 MB）"
+    echo "変換用のモデルを取得します（約 74 MB）"
     mkdir -p "$MODEL_DIR"
-    curl -fL --progress-bar -o "$MODEL.part" "$MODEL_URL"
+    if ! curl -fL --progress-bar -o "$MODEL.part" "$MODEL_URL"; then
+        rm -f "$MODEL.part"
+        echo "モデル取得に失敗しました。ネットワークを確かめて、もう一度実行してください" >&2
+        exit 1
+    fi
     if ! check_model "$MODEL.part"; then
         rm -f "$MODEL.part"
-        echo "モデルのハッシュが合わない。中止する" >&2
+        echo "モデルのハッシュ値が合わないため、中止します" >&2
         exit 1
     fi
     mv "$MODEL.part" "$MODEL"
 }
 
 build() {
+    echo "ビルド中……（初回は数分かかります）"
     local args=(-c release --scratch-path "$BUILD_DIR/swift" -Xcxx -xobjective-c++)
     swift build "${args[@]}"
     local bin
@@ -85,17 +91,21 @@ install)
     cp -R "$APP" "$DEST"
     "$DEST/Contents/MacOS/$NAME" --register
     # モデルの初回の読み込みは時間がかかるので、ここで済ませておく
-    echo "変換を試す（初回は 10 秒以上かかることがある）"
+    echo "変換テスト中……（初回は 10 秒以上かかることがあります）"
     "$DEST/Contents/MacOS/$NAME" --convert asitahakittoiihininaru 2>/dev/null
-    echo "設置した: $DEST"
-    echo "初回は、システム設定 → キーボード → 入力ソースの「編集」→「+」→ 日本語 で $NAME を追加する"
-    echo "一覧に出ない時は、一度ログアウトする"
+    echo "インストール完了: $DEST"
+    echo "初回は、システム設定 → キーボード → 入力ソースの「編集」→「+」→ 日本語 で $NAME を追加してください"
+    echo "一覧に出ない時は、一度ログアウトしてください"
+    echo ""
+    echo "使い方: ローマ字入力後、変換キー（既定は Ctrl+;）で変換します"
     ;;
 uninstall)
     stop_ime
     rm -rf "$DEST" "$MODEL_DIR"
-    echo "削除した。入力ソースの一覧に残っていたら「-」で外す"
-    echo "設定ファイルは残してある: $CONFIG"
+    echo "削除しました"
+    echo "システム設定 → キーボード → 入力ソースの「編集」→ 日本語 から $NAME を「-」で削除してください"
+    if [ -e "$CONFIG" ]; then echo "設定ファイルが残っています: $CONFIG"; fi
+    if [ -e "$LOG" ]; then echo "ログが残っています: $LOG"; fi
     ;;
 *)
     echo "使い方: $0 [install|build|uninstall]" >&2

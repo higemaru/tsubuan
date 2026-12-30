@@ -84,14 +84,14 @@ struct Settings {
                 let names = pair[1].split(separator: ",").map(String.init)
                 let keys = names.compactMap(KeyCombo.init(name:))
                 if keys.count != names.count || keys.isEmpty {
-                    settings.problems.append("\(number + 1) 行目に、使えないキーがある")
+                    settings.problems.append("L\(number + 1): 利用できないキーが指定されています")
                 }
                 // 全部読めない時は、変換できなくならないように既定値のままにする
                 if !keys.isEmpty { settings.convertKeys = Set(keys) }
             case ("log_keys", 2):
                 settings.logKeys = pair[1] == "on"
             default:
-                settings.problems.append("\(number + 1) 行目が読めない")
+                settings.problems.append("L\(number + 1): 不正な項目があります")
             }
         }
         return settings
