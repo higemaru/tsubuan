@@ -165,8 +165,6 @@ log_level = debug
 
 ## 動作確認したアプリケーション
 
-カーソル直前のローマ字を、その場で日本語に置き換えられるかを確かめました。
-
 | アプリ | 結果 |
 |---|---|
 | CotEditor | OK |
@@ -177,8 +175,27 @@ log_level = debug
 | Chrome | OK |
 | Safari | OK |
 | ターミナル.app | OK |
-| WezTerm | NG。カーソル位置が取れないため |
+| WezTerm | NG。カーソル位置が取得できないため |
 | Raycast | OK。Auto-switch Input Source が「ABC」の場合、IME が外れるので注意 |
+| Typora | OK |
+| Markdown Preview | NG。カーソル直前の文字が取得できないため |
+| 縦式 | NG。ローマ字が残る |
+| Claude | OK（アプリ / ターミナル共に） |
+| ChatGPT | OK（アプリ / ターミナル共に） |
+| Antigravity | OK（アプリ / ターミナル共に） |
+| OpenSCAD | NG。カーソル直前の文字が取得できないため |
+| Canva.app | OK |
+| LibreOffice | NG。カーソル直前の文字が取得できないため |
+| SmoothCSV | OK |
+| Kindle | OK |
+| honto | OK |
+| Kinoppy | OK |
+| LINE | OK |
+| Slack | OK |
+| Godot | NG。カーソル位置が取得できないため |
+| Frescobaldi | OK |
+| Simple Comic | OK |
+| Steam | OK |
 
 ### Emacs
 
