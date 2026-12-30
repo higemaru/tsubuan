@@ -40,6 +40,19 @@ EOF
 
 stop_ime() { pkill -x "$NAME" 2>/dev/null || true; }
 
+# 使っている IME を止めると、macOS がすぐ起動し直す。コピーの途中で起動すると、部品が足りずに落ちる。
+# 別の場所で全部そろえてから、名前の変更で一度に入れ替え、最後に止める
+replace_app() {
+    local work
+    mkdir -p "$DEST_DIR" "$MODEL_DIR"
+    work="$(mktemp -d "$MODEL_DIR/install.XXXXXX")"
+    cp -R "$APP" "$work/new.app"
+    if [ -e "$DEST" ]; then mv "$DEST" "$work/old.app"; fi
+    mv "$work/new.app" "$DEST"
+    stop_ime
+    rm -rf "$work"
+}
+
 check_model() { echo "$MODEL_SHA256  $1" | shasum -a 256 -c - >/dev/null 2>&1; }
 
 fetch_model() {
@@ -86,10 +99,7 @@ install)
     fetch_model
     build
     write_config
-    mkdir -p "$DEST_DIR"
-    stop_ime
-    rm -rf "$DEST"
-    cp -R "$APP" "$DEST"
+    replace_app
     "$DEST/Contents/MacOS/$NAME" --register
     # モデルの初回の読み込みは時間がかかるので、ここで済ませておく
     echo "変換テスト中……（初回は 10 秒以上かかることがあります）"
@@ -101,8 +111,9 @@ install)
     echo "使い方: ローマ字入力後、変換キー（既定は Ctrl+;）で変換します"
     ;;
 uninstall)
-    stop_ime
+    # 先に止めると、消している途中で macOS が起動し直す
     rm -rf "$DEST" "$MODEL_DIR"
+    stop_ime
     echo "削除しました"
     echo "システム設定 → キーボード → 入力ソースの「編集」→ 日本語 から $NAME を「-」で削除してください"
     if [ -e "$CONFIG" ]; then echo "設定ファイルが残っています: $CONFIG"; fi
