@@ -67,6 +67,19 @@ case "--convert":
     }
     dispatchMain()
 
+case "--candidates":
+    // emacs/tsubuan.el が使う。標準入力でカーソルの前の文章を受け取り、
+    // 1 行目に置き換える文字数、2 行目から候補を出す。変換するものがなければ、何も出さずに 1 で終わる
+    let text = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+    let (romaji, context) = splitTarget(text)
+    guard !romaji.isEmpty, romaji.utf16.count <= maxRomaji else { exit(1) }
+    Converter.shared.warmUp {
+        print(romaji.utf16.count)
+        Converter.shared.candidates(for: romaji, leftContext: context).texts.forEach { print($0) }
+        exit(0)
+    }
+    dispatchMain()
+
 case "--clauses":
     // 動作確認用。先頭の文節から、> < で移り、+ - で伸び縮み、. で次の候補
     // 例: Tsubuan --clauses kyouhahaishaniiku '>-+.'

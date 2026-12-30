@@ -4,10 +4,6 @@ import InputMethodKit
 
 /// 直前を何文字（UTF-16 単位）読むか。全部ローマ字だった時だけ、maxRomaji を超えるまで読み直す
 private let usualScan = 100
-/// 一度に変換するローマ字の上限。長いほど待たされ（400 文字で約 0.7 秒）、その間は入力が止まる
-private let maxRomaji = 400
-/// 変換の手がかりとして渡す、直前の文章の長さ
-private let maxContext = 40
 /// 直前の文章が、プロンプトなど日本語の文脈でないアプリ
 private let noContextApps: Set<String> = ["com.apple.Terminal"]
 /// 本文を直接置き換えず、変換中の文字にしてから確定するアプリ。
@@ -283,12 +279,8 @@ final class TsubuanInputController: IMKInputController {
         }
 
         let split = scan.length - length
-        let romaji = (text as NSString).substring(from: split)
-        var context: String?
-        if !noContextApps.contains(bundleID) {
-            let line = (text as NSString).substring(to: split).split(whereSeparator: \.isNewline).last
-            context = line.map { String($0.suffix(maxContext)) }
-        }
+        let (romaji, before) = splitTarget(text)
+        let context = noContextApps.contains(bundleID) ? nil : before
 
         let began = ContinuousClock.now
         let converted = Converter.shared.candidates(for: romaji, leftContext: context, plainLast: step < 0)

@@ -1,8 +1,20 @@
 import Cocoa
 
+/// 一度に変換するローマ字の上限。長いほど待たされ（400 文字で約 0.7 秒）、その間は入力が止まる
+let maxRomaji = 400
+/// 変換の手がかりとして渡す、直前の文章の長さ
+let maxContext = 40
+
 /// 末尾から、ASCII の印字文字（! から ~ まで。スペースは含まない）が続く長さを返す
 func trailingRomajiLength(_ text: String) -> Int {
     text.utf16.reversed().prefix { (0x21...0x7E).contains($0) }.count
+}
+
+/// カーソルの前の文章を、変換するローマ字と、手がかりにする文章（同じ行の直前）に分ける
+func splitTarget(_ text: String) -> (romaji: String, context: String?) {
+    let split = text.utf16.count - trailingRomajiLength(text)
+    let line = (text as NSString).substring(to: split).split(whereSeparator: \.isNewline).last
+    return ((text as NSString).substring(from: split), line.map { String($0.suffix(maxContext)) })
 }
 
 /// 変換エンジンに渡す前の下ごしらえ
@@ -76,6 +88,12 @@ func selfTest() -> Bool {
         ("asita", 5), ("今日はasita", 5), ("foo bar", 3), ("a\nkyou", 4),
         ("sa-ba-,", 7), ("日本語", 0), ("asita ", 0), ("", 0), ("😀abc", 3),
     ]
+    // カーソルの前の文章、変換するローマ字、手がかり
+    let targets: [(String, String, String?)] = [
+        ("asita", "asita", nil), ("今日はasita", "asita", "今日は"), ("一行目\n😀二行目 kyou", "kyou", "😀二行目 "),
+        ("今日は", "", "今日は"), (String(repeating: "あ", count: 50) + "a", "a", String(repeating: "あ", count: 40)),
+    ]
+    let failedTargets = targets.filter { splitTarget($0.0) != ($0.1, $0.2) }.map { "\($0)" }
     let romaji: [(String, String)] = [
         ("asita", "asita"), ("nihon", "nihonn"), ("nihonn", "nihonn"), ("hon.", "honn。"),
         ("sa-ba-,", "saーbaー、"), ("kin'en", "kinnenn"),("3.14", "3.14"), ("[hai]", "「hai」"),
@@ -182,9 +200,9 @@ func selfTest() -> Bool {
     let failedNotes = notes.filter { candidateNotes($0.0) != $0.1 }.map { "\($0)" }
     let failedClauses = clauseTests()
     let logs = logTests()
-    let failed = failedLengths + failedRomaji + failedSettings + failedKeys + failedSteps + failedArranged
+    let failed = failedLengths + failedTargets + failedRomaji + failedSettings + failedKeys + failedSteps + failedArranged
         + failedActions + failedOrigins + failedAnchors + failedClauses.failed + logs.failed + failedSymbols + failedNotes + failedWidths
-    let count = lengths.count + romaji.count + settings.count + keys.count + steps.count + arranged.count
+    let count = lengths.count + targets.count + romaji.count + settings.count + keys.count + steps.count + arranged.count
         + actions.count + origins.count + anchors.count + failedClauses.count + logs.count + symbols.count + notes.count + widths.count
     print(failed.isEmpty ? "selftest OK (\(count))" : "selftest NG: \(failed)")
     return failed.isEmpty
