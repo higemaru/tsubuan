@@ -7,8 +7,9 @@ private let usualScan = 100
 /// 直前の文章が、プロンプトなど日本語の文脈でないアプリ
 private let noContextApps: Set<String> = ["com.apple.Terminal"]
 /// 本文を直接置き換えず、変換中の文字にしてから確定するアプリ。
-/// Firefox は、直接の置き換えをページに変換として伝えない。X の入力欄では、消しても文字が画面に残った
-private let composeFirstApps: Set<String> = ["org.mozilla.firefox"]
+/// - Firefox は、直接の置き換えをページに変換として伝えない。X の入力欄では、消しても文字が画面に残った
+/// - 縦式は、直接の置き換えだと、元のローマ字が残った
+private let composeFirstApps: Set<String> = ["org.mozilla.firefox", "jp.gidget.TateShikiForMac"]
 /// 置き換えた後で読み直し、一致しなかった時のログ
 private let mismatch = "要確認: 変換した文字が、アプリに正しく入力されていない可能性があります"
 /// 置き換える場所を指定しない（カーソルの位置、または変換中の文字に入れる）

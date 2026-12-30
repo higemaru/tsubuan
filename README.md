@@ -175,24 +175,24 @@ log_level = debug
 | Chrome | OK |
 | Safari | OK |
 | ターミナル.app | OK |
-| WezTerm | NG。カーソル位置が取得できないため |
+| WezTerm | NG。カーソル位置が取得できない |
 | Raycast | OK。Auto-switch Input Source が「ABC」の場合、IME が外れるので注意 |
 | Typora | OK |
-| Markdown Preview | NG。カーソル直前の文字が取得できないため |
-| 縦式 | NG。ローマ字が残る |
+| Markdown Preview | NG。カーソル直前の文字が取得できない |
+| 縦式 | OK |
 | Claude | OK（アプリ / ターミナル共に） |
 | ChatGPT | OK（アプリ / ターミナル共に） |
 | Antigravity | OK（アプリ / ターミナル共に） |
-| OpenSCAD | NG。カーソル直前の文字が取得できないため |
+| OpenSCAD | NG。カーソル直前の文字が取得できない |
 | Canva.app | OK |
-| LibreOffice | NG。カーソル直前の文字が取得できないため |
+| LibreOffice | NG。カーソル直前の文字が取得できない |
 | SmoothCSV | OK |
 | Kindle | OK |
 | honto | OK |
 | Kinoppy | OK |
 | LINE | OK |
 | Slack | OK |
-| Godot | NG。カーソル位置が取得できないため |
+| Godot | NG。カーソル位置が取得できない |
 | Frescobaldi | OK |
 | Simple Comic | OK |
 | Steam | OK |
