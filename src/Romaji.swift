@@ -43,6 +43,20 @@ func arrangeCandidates(_ texts: [String], plain: [String], limit: Int, plainLast
     return head + plain.filter { seen.insert($0).inserted }
 }
 
+/// 記号一文字だけを変換する時の候補。前にかながないと、普通の変換では日本語の記号にならないため
+/// - 決めた候補の後ろに、エンジンの候補（絵文字など）を足す
+/// - plainLast なら、打った記号を最後に回す（逆回りは、最後が元の文字だとみなして始まる）
+func symbolCandidates(_ symbol: String, others: [String], plainLast: Bool) -> [String]? {
+    let table = [
+        ".": ["。", "・", "…", "．", "."], ",": ["、", "，", ","], "/": ["・", "／", "/"],
+        "-": ["ー", "－", "-"], "~": ["〜", "~"], "!": ["！", "!"], "?": ["？", "?"],
+    ]
+    guard let fixed = table[symbol] else { return nil }
+    var seen = Set<String>()
+    let all = (fixed + others).filter { seen.insert($0).inserted }
+    return plainLast ? all.filter { $0 != symbol } + [symbol] : all
+}
+
 func selfTest() -> Bool {
     let lengths: [(String, Int)] = [
         ("asita", 5), ("今日はasita", 5), ("foo bar", 3), ("a\nkyou", 4),
@@ -130,12 +144,25 @@ func selfTest() -> Bool {
         (first, nil, NSRect(x: 200, y: 465, width: 7, height: 38)),
     ]
     let failedAnchors = anchors.filter { candidateAnchor(first: $0.0, line: $0.1) != $0.2 }.map { "\($0)" }
+    // 打った文字、エンジンの候補、逆回りか、並び
+    let symbols: [(String, [String], Bool, [String]?)] = [
+        (".", [".", "．"], false, ["。", "・", "…", "．", "."]), ("/", [], false, ["・", "／", "/"]),
+        ("!", ["!", "！", "❗️", "!", "❗️"], false, ["！", "!", "❗️"]), ("!", ["!", "！", "❗️"], true, ["！", "❗️", "!"]),
+        ("[", ["「"], false, nil), ("a.", [], false, nil), ("..", [], false, nil),
+    ]
+    let failedSymbols = symbols.filter { symbolCandidates($0.0, others: $0.1, plainLast: $0.2) != $0.3 }.map { "\($0)" }
+    // 候補と、付く目印
+    let notes: [([String], [String?])] = [
+        (["。", "．", "."], [nil, "全角", "半角"]), (["ー", "－", "-"], ["長音", "全角", "半角"]),
+        (["〜", "~"], [nil, nil]), (["．", "。"], [nil, nil]), (["明日", "あした", "asita"], [nil, nil, nil]),
+    ]
+    let failedNotes = notes.filter { candidateNotes($0.0) != $0.1 }.map { "\($0)" }
     let failedClauses = clauseTests()
     let logs = logTests()
     let failed = failedLengths + failedRomaji + failedSettings + failedKeys + failedSteps + failedArranged
-        + failedActions + failedOrigins + failedAnchors + failedClauses.failed + logs.failed
+        + failedActions + failedOrigins + failedAnchors + failedClauses.failed + logs.failed + failedSymbols + failedNotes
     let count = lengths.count + romaji.count + settings.count + keys.count + steps.count + arranged.count
-        + actions.count + origins.count + anchors.count + failedClauses.count + logs.count
+        + actions.count + origins.count + anchors.count + failedClauses.count + logs.count + symbols.count + notes.count
     print(failed.isEmpty ? "selftest OK (\(count))" : "selftest NG: \(failed)")
     return failed.isEmpty
 }

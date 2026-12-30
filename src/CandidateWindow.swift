@@ -57,6 +57,23 @@ func candidateWindowOrigin(anchor: NSRect, size: NSSize, screen: NSRect) -> NSPo
     return NSPoint(x: max(screen.minX, min(anchor.minX, screen.maxX - size.width)), y: y)
 }
 
+/// 見分けにくい一文字の候補に付ける目印。半角と全角は、同じ文字の両方が一覧にある時だけ付ける
+func candidateNotes(_ candidates: [String]) -> [String?] {
+    /// ！ から ～ までの全角なら、対応する半角
+    func half(_ text: String) -> String? {
+        guard text.unicodeScalars.count == 1, let code = text.unicodeScalars.first?.value,
+              (0xFF01...0xFF5E).contains(code) else { return nil }
+        return UnicodeScalar(code - 0xFEE0).map(String.init)
+    }
+    let all = Set(candidates)
+    let halves = Set(all.compactMap(half))
+    return candidates.map { text in
+        if text == "ー" { return all.contains("－") ? "長音" : nil }
+        if let pair = half(text) { return all.contains(pair) ? "全角" : nil }
+        return halves.contains(text) ? "半角" : nil
+    }
+}
+
 /// 候補の一覧。表示だけを受け持ち、キーは TsubuanInputController が受ける
 final class CandidateWindow {
     static let shared = CandidateWindow()
@@ -102,20 +119,31 @@ final class CandidateWindow {
 }
 
 final class CandidateListView: NSView {
-    var candidates: [String] = []
+    var candidates: [String] = [] {
+        didSet { notes = candidateNotes(candidates) }
+    }
+    private var notes: [String?] = []
     var selected = 0
 
     private let font = NSFont.systemFont(ofSize: 15)
+    private let noteFont = NSFont.systemFont(ofSize: 10)
+    private let noteGap: CGFloat = 12
     private let rowHeight: CGFloat = 24
     private let padding: CGFloat = 5
     private let textInset: CGFloat = 8
 
     override var isFlipped: Bool { true }
 
+    /// 目印の欄の幅。目印がなければ 0
+    private var noteWidth: CGFloat {
+        let widest = notes.compactMap { $0 }.map { ($0 as NSString).size(withAttributes: [.font: noteFont]).width }.max()
+        return widest.map { ceil($0) + noteGap } ?? 0
+    }
+
     func fittingSize(maxWidth: CGFloat) -> NSSize {
         let widest = candidates.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
         return NSSize(
-            width: min(ceil(widest) + (padding + textInset) * 2, maxWidth),
+            width: min(ceil(widest) + noteWidth + (padding + textInset) * 2, maxWidth),
             height: rowHeight * CGFloat(candidates.count) + padding * 2
         )
     }
@@ -130,6 +158,7 @@ final class CandidateListView: NSView {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         let textHeight = ceil(font.ascender - font.descender + font.leading)
+        let noteWidth = noteWidth
         for (index, text) in candidates.enumerated() {
             let row = NSRect(
                 x: padding, y: padding + rowHeight * CGFloat(index),
@@ -142,12 +171,23 @@ final class CandidateListView: NSView {
             (text as NSString).draw(
                 in: NSRect(
                     x: row.minX + textInset, y: row.minY + (rowHeight - textHeight) / 2,
-                    width: row.width - textInset * 2 + 1, height: textHeight
+                    width: row.width - textInset * 2 - noteWidth + 1, height: textHeight
                 ),
                 withAttributes: [
                     .font: font, .paragraphStyle: style,
                     .foregroundColor: index == selected ? NSColor.alternateSelectedControlTextColor : .labelColor,
                 ]
+            )
+            guard let note = notes[index] as NSString? else { continue }
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: noteFont,
+                .foregroundColor: index == selected
+                    ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.8) : .secondaryLabelColor,
+            ]
+            let size = note.size(withAttributes: attributes)
+            note.draw(
+                at: NSPoint(x: row.maxX - textInset - size.width, y: row.midY - size.height / 2),
+                withAttributes: attributes
             )
         }
     }

@@ -74,6 +74,10 @@ final class Converter: @unchecked Sendable {
         let katakana = Self.katakana(hiragana)
         let results = requestAll(composing, reading: katakana, engine: engine, left: leftContext, right: nil)
 
+        if let texts = symbolCandidates(romaji, others: results.map(\.text), plainLast: plainLast) {
+            return Conversions(texts: texts, clauses: [:])
+        }
+
         var clauses: [String: [Clause]] = [:]
         for result in results where clauses[result.text] == nil {
             clauses[result.text] = makeClauses(Self.split(result), reading: hiragana)
