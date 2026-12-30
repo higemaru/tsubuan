@@ -13,6 +13,8 @@ private let noContextApps: Set<String> = ["com.apple.Terminal"]
 /// 本文を直接置き換えず、変換中の文字にしてから確定するアプリ。
 /// Firefox は、直接の置き換えをページに変換として伝えない。X の入力欄では、消しても文字が画面に残った
 private let composeFirstApps: Set<String> = ["org.mozilla.firefox"]
+/// 置き換えた後で読み直し、一致しなかった時のログ
+private let mismatch = "要確認: 変換した文字が、アプリに正しく入力されていない可能性があります"
 /// 置き換える場所を指定しない（カーソルの位置、または変換中の文字に入れる）
 private let atCursor = NSRange(location: NSNotFound, length: NSNotFound)
 
@@ -56,13 +58,13 @@ final class TsubuanInputController: IMKInputController {
             }
             commitComposing(sender as? IMKTextInput)
             finish()
-            if let settings, settings.logKeys, !key.flags.subtracting(.shift).isEmpty {
-                log("\((sender as? IMKTextInput)?.bundleIdentifier() ?? "?") [\(key.name)] 届いた")
+            if !key.flags.subtracting(.shift).isEmpty {
+                log(.debug, "\((sender as? IMKTextInput)?.bundleIdentifier() ?? "?") [\(key.name)] キー入力を検知（変換キーに設定されていません）")
             }
             return false
         }
         guard let client = sender as? IMKTextInput else {
-            log("? NG: 変換キーは届いたが、入力先が取れない")
+            log(.error, "? 入力中のアプリが分かりません")
             return false
         }
         if !convert(client, key: key, step: step) { NSSound.beep() }
@@ -90,7 +92,7 @@ final class TsubuanInputController: IMKInputController {
         let app = client.bundleIdentifier() ?? "?"
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             let ok = client.attributedSubstring(from: last.range)?.string == last.text
-            log("\(app) [一覧] 本文に入れた \(ok ? "OK" : "要確認: 読み直すと一致しない")")
+            log(ok ? .info : .warn, "\(app) [候補の一覧] アプリに入力 \(ok ? "OK" : mismatch)")
         }
     }
 
@@ -114,21 +116,21 @@ final class TsubuanInputController: IMKInputController {
         guard let current = last else { return false }
         let app = client.bundleIdentifier() ?? "?"
         switch action {
-        case .previous: move(current, by: -1, client: client, app: "\(app) [一覧]")
-        case .next: move(current, by: 1, client: client, app: "\(app) [一覧]")
-        case .left: selectClause(current, by: -1, client: client, app: "\(app) [一覧]")
-        case .right: selectClause(current, by: 1, client: client, app: "\(app) [一覧]")
-        case .shrink: resizeClause(current, by: -1, client: client, app: "\(app) [一覧]")
-        case .extend: resizeClause(current, by: 1, client: client, app: "\(app) [一覧]")
+        case .previous: move(current, by: -1, client: client, app: "\(app) [候補の一覧]")
+        case .next: move(current, by: 1, client: client, app: "\(app) [候補の一覧]")
+        case .left: selectClause(current, by: -1, client: client, app: "\(app) [候補の一覧]")
+        case .right: selectClause(current, by: 1, client: client, app: "\(app) [候補の一覧]")
+        case .shrink: resizeClause(current, by: -1, client: client, app: "\(app) [候補の一覧]")
+        case .extend: resizeClause(current, by: 1, client: client, app: "\(app) [候補の一覧]")
         case .commit:
             commitComposing(client)
             finish()
-            log("\(app) [一覧] 確定")
+            log("\(app) [候補の一覧] 確定")
         case .cancel:
             isComposing = false
             client.insertText(current.original, replacementRange: atCursor)
             finish()
-            log("\(app) [一覧] 取り消し")
+            log("\(app) [候補の一覧] 取り消し")
         }
         return true
     }
@@ -221,7 +223,7 @@ final class TsubuanInputController: IMKInputController {
         _ = client.attributes(forCharacterIndex: offset, lineHeightRectangle: &line)
         let usable = { (rect: NSRect) in CandidateWindow.screen(for: rect) == nil ? nil : rect }
         let found = candidateAnchor(first: usable(first), line: usable(line))
-        log("\(app) 一覧の位置 \(found == nil ? "取れない" : "取れた") 文字=\(first) 行=\(line)")
+        log(found == nil ? .warn : .info, "\(app) 候補の表示位置 \(found == nil ? "取得できないため、候補の一覧を表示しません" : "OK") 文字=\(first) 行=\(line)")
         return found
     }
 
@@ -230,7 +232,7 @@ final class TsubuanInputController: IMKInputController {
         let bundleID = client.bundleIdentifier() ?? "?"
         let app = "\(bundleID) [\(key.name)]"
         guard Converter.shared.isReady else {
-            log("\(app) 準備中: 辞書とモデルを読み込んでいる")
+            log("\(app) 準備中: 辞書とモデルを読み込んでいます")
             return false
         }
         if isComposing, let last {
@@ -239,7 +241,7 @@ final class TsubuanInputController: IMKInputController {
         }
         let selection = client.selectedRange()
         guard selection.location != NSNotFound else {
-            log("\(app) NG: カーソル位置が取れない")
+            log(.error, "\(app) アプリからカーソルの位置を取得できません")
             return false
         }
 
@@ -258,7 +260,7 @@ final class TsubuanInputController: IMKInputController {
         }
         var scan = hasSelection ? selection : before(usualScan)
         guard scan.length > 0 else {
-            log("\(app) 対象外: 直前に文字がない")
+            log("\(app) 対象外: 直前に文字がありません")
             return false
         }
         guard var text = read(scan, client: client, app: app) else { return false }
@@ -271,12 +273,12 @@ final class TsubuanInputController: IMKInputController {
             length = trailingRomajiLength(text)
         }
         guard length > 0, !hasSelection || length == scan.length else {
-            log("\(app) 対象外: ローマ字でない")
+            log("\(app) 対象外: ローマ字ではありません")
             return false
         }
         // 途中で切って変換すると、単語が割れる。超えたら何もしない
         guard length <= maxRomaji else {
-            log("\(app) 対象外: 長すぎる（\(maxRomaji) 文字まで）")
+            log("\(app) 対象外: 長すぎます（\(maxRomaji) 文字まで）")
             return false
         }
 
@@ -308,12 +310,12 @@ final class TsubuanInputController: IMKInputController {
 
     private func read(_ range: NSRange, client: IMKTextInput, app: String) -> String? {
         guard let text = client.attributedSubstring(from: range)?.string else {
-            log("\(app) NG: 文字が取れない")
+            log(.error, "\(app) アプリからカーソル直前の文字を読み取れません")
             return nil
         }
         // 頼んだ長さと違うと、置き換える位置がずれる。別の文字を壊さないよう、ここで止める
         guard text.utf16.count == range.length else {
-            log("\(app) NG: 長さが合わない 要求=\(range.length) 実際=\(text.utf16.count)")
+            log(.error, "\(app) カーソル直前の文字を正しく読み取れません（\(range.length) 文字のうち \(text.utf16.count) 文字）")
             return nil
         }
         return text
@@ -334,7 +336,7 @@ final class TsubuanInputController: IMKInputController {
             // 待つ間に次の候補へ進んでいたら、比べる意味がない
             guard let now = self?.last, now.location == next.location, now.index == next.index else { return }
             let ok = client.attributedSubstring(from: next.range)?.string == next.text
-            log("\(note) \(ok ? "OK" : "要確認: 読み直すと一致しない")")
+            log(ok ? .info : .warn, "\(note) \(ok ? "OK" : mismatch)")
         }
     }
 }

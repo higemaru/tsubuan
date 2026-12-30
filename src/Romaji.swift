@@ -59,7 +59,8 @@ func selfTest() -> Bool {
     let settings: [(String, Set<String>, Int)] = [
         ("", ["ctrl+;"], 0), ("convert_key = cmd+space\n", ["cmd+space"], 0),
         ("# メモ\nconvert_key=Shift+Space, ctrl+space # 比較中", ["shift+space", "ctrl+space"], 0),
-        ("convert_key = ctrl+', ctrl+comma\nlog_keys = on", ["ctrl+'", "ctrl+comma"], 0),
+        ("convert_key = ctrl+', ctrl+comma\nlog_level = debug", ["ctrl+'", "ctrl+comma"], 0),
+        ("log_level = on", ["ctrl+;"], 1),
         ("convert_key = f13", ["ctrl+;"], 1), ("convert_key = shift+space, f13", ["shift+space"], 1),
         ("convert_key =", ["ctrl+;"], 1), ("key = shift+space", ["ctrl+;"], 1),
         ("convert_key = shift+j", ["ctrl+;"], 1), ("convert_key = space", ["ctrl+;"], 1),
@@ -130,12 +131,43 @@ func selfTest() -> Bool {
     ]
     let failedAnchors = anchors.filter { candidateAnchor(first: $0.0, line: $0.1) != $0.2 }.map { "\($0)" }
     let failedClauses = clauseTests()
+    let logs = logTests()
     let failed = failedLengths + failedRomaji + failedSettings + failedKeys + failedSteps + failedArranged
-        + failedActions + failedOrigins + failedAnchors + failedClauses.failed
+        + failedActions + failedOrigins + failedAnchors + failedClauses.failed + logs.failed
     let count = lengths.count + romaji.count + settings.count + keys.count + steps.count + arranged.count
-        + actions.count + origins.count + anchors.count + failedClauses.count
+        + actions.count + origins.count + anchors.count + failedClauses.count + logs.count
     print(failed.isEmpty ? "selftest OK (\(count))" : "selftest NG: \(failed)")
     return failed.isEmpty
+}
+
+/// ログの入れ替えと、書く種類。上限までは触らず、超えたら .1 に移し、前の .1 は上書きする
+private func logTests() -> (failed: [String], count: Int) {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tsubuan-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("test.log")
+    let old = url.appendingPathExtension("1")
+    func run(_ text: String) -> [String?] {
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+        rotateLog(at: URL(fileURLWithPath: url.path), limit: 3)
+        return [url, old].map { try? String(contentsOf: $0, encoding: .utf8) }
+    }
+    func enabled(_ config: String) -> [LogLevel] {
+        let before = LogLevel.threshold
+        defer { LogLevel.threshold = before }
+        LogLevel.threshold = Settings.parse(config).logLevel
+        return LogLevel.allCases.filter(\.isEnabled)
+    }
+    let checks = [
+        ("既定は warn 以上", enabled("") == [.warn, .error]),
+        ("debug は全部", enabled("log_level = debug") == LogLevel.allCases),
+        ("info", enabled("log_level = Info") == [.info, .warn, .error]),
+        ("error だけ", enabled("log_level = error") == [.error]),
+        ("上限まで", run("abc") == ["abc", nil]),
+        ("超えたら移す", run("abcd") == [nil, "abcd"]),
+        ("前の .1 は上書き", run("efgh") == [nil, "efgh"]),
+    ]
+    return (checks.filter { !$0.1 }.map { "ログ: \($0.0)" }, checks.count)
 }
 
 /// 文節の操作。変換の代わりに、手がかりと読みをそのまま並べて返し、何が渡ったかを見る

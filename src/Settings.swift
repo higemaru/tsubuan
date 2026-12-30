@@ -45,8 +45,7 @@ struct KeyCombo: Hashable {
 
 struct Settings {
     var convertKeys: Set<KeyCombo> = [KeyCombo(modifiers: .control, character: ";")]
-    /// 調査用。IME に届いた、Ctrl・Opt・Cmd との組み合わせをログに出す
-    var logKeys = false
+    var logLevel = LogLevel.warn
     /// 読めなかった行や値。ログに出す
     var problems: [String] = []
 
@@ -66,9 +65,10 @@ struct Settings {
     /// 毎回読み直すので、ファイルを書き換えたら次のキー入力から効く。ファイルがなければ既定値
     static func load() -> Settings {
         let settings = (try? String(contentsOf: url, encoding: .utf8)).map(parse) ?? Settings()
+        LogLevel.threshold = settings.logLevel
         if settings.problems != lastProblems {
             lastProblems = settings.problems
-            settings.problems.forEach { log("設定ファイル: \($0)") }
+            settings.problems.forEach { log(.error, "設定ファイル: \($0)") }
         }
         return settings
     }
@@ -88,8 +88,12 @@ struct Settings {
                 }
                 // 全部読めない時は、変換できなくならないように既定値のままにする
                 if !keys.isEmpty { settings.convertKeys = Set(keys) }
-            case ("log_keys", 2):
-                settings.logKeys = pair[1] == "on"
+            case ("log_level", 2):
+                if let level = LogLevel(rawValue: pair[1].lowercased()) {
+                    settings.logLevel = level
+                } else {
+                    settings.problems.append("L\(number + 1): log_level には debug、info、warn、error のどれかを指定してください")
+                }
             default:
                 settings.problems.append("L\(number + 1): 不正な項目があります")
             }

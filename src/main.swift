@@ -5,17 +5,41 @@ import Carbon
 import Cocoa
 import InputMethodKit
 
+private let logURL = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Logs/tsubuan.log")
+
+/// 大きくなりすぎたログを、.1 に移す。残すのは 1 世代だけ
+func rotateLog(at url: URL, limit: Int) {
+    guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > limit else { return }
+    let old = url.appendingPathExtension("1")
+    try? FileManager.default.removeItem(at: old)
+    try? FileManager.default.moveItem(at: url, to: old)
+}
+
+func log(_ message: String) { log(.info, message) }
+
+/// 軽いものから順に並べる。設定ファイルの log_level 以上のものだけを書く
+enum LogLevel: String, CaseIterable {
+    case debug, info, warn, error
+
+    /// 設定ファイルを読んだ時に変わる
+    static var threshold = Settings().logLevel
+
+    var isEnabled: Bool { Self.allCases.firstIndex(of: self)! >= Self.allCases.firstIndex(of: Self.threshold)! }
+}
+
 /// アプリ名、文字数、結果だけを書く。入力した文字の中身は書かない
-func log(_ message: String) {
-    let url = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/tsubuan.log")
-    let line = Data("\(ISO8601DateFormatter().string(from: Date())) \(message)\n".utf8)
-    if let handle = try? FileHandle(forWritingTo: url) {
+func log(_ level: LogLevel, _ message: String) {
+    guard level.isEnabled else { return }
+    let formatter = ISO8601DateFormatter()
+    formatter.timeZone = .current
+    let line = Data("\(formatter.string(from: Date())) [\(level.rawValue)] \(message)\n".utf8)
+    if let handle = try? FileHandle(forWritingTo: logURL) {
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()
         try? handle.write(contentsOf: line)
     } else {
-        try? line.write(to: url)
+        try? line.write(to: logURL)
     }
 }
 
@@ -75,9 +99,12 @@ case "--clauses":
 default:
     let name = Bundle.main.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String
     guard let server = IMKServer(name: name, bundleIdentifier: Bundle.main.bundleIdentifier) else {
-        log("IMKServer を作れない")
+        log(.error, "IME を起動できません（IMKServer の作成に失敗）")
         exit(1)
     }
+    // 入力の邪魔をしないよう、大きさは起動した時だけ見る
+    rotateLog(at: logURL, limit: 1_000_000)
+    _ = Settings.load()
     log("起動")
     let began = ContinuousClock.now
     Converter.shared.warmUp {

@@ -31,8 +31,9 @@ write_config() {
 # 例: ctrl+;, opt+space, opt+j（カンマは comma、+ は plus、# は hash と書く）
 convert_key = ctrl+;
 
-# 調査用。on にすると、IME に届いた Ctrl・Opt・Cmd との組み合わせをログ（~/Library/Logs/tsubuan.log）に出す
-log_keys = off
+# ログ（~/Library/Logs/tsubuan.log）に残す種類。debug / info / warn / error のどれか。指定したものより重いものも残る
+# うまく動かない時は、debug にして調べる
+log_level = warn
 EOF
     echo "設定ファイルを作成しました: $CONFIG"
 }
@@ -105,7 +106,9 @@ uninstall)
     echo "削除しました"
     echo "システム設定 → キーボード → 入力ソースの「編集」→ 日本語 から $NAME を「-」で削除してください"
     if [ -e "$CONFIG" ]; then echo "設定ファイルが残っています: $CONFIG"; fi
-    if [ -e "$LOG" ]; then echo "ログが残っています: $LOG"; fi
+    for log in "$LOG" "$LOG.1"; do
+        if [ -e "$log" ]; then echo "ログが残っています: $log"; fi
+    done
     ;;
 *)
     echo "使い方: $0 [install|build|uninstall]" >&2
