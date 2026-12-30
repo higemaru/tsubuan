@@ -57,13 +57,13 @@ func candidateWindowOrigin(anchor: NSRect, size: NSSize, screen: NSRect) -> NSPo
     return NSPoint(x: max(screen.minX, min(anchor.minX, screen.maxX - size.width)), y: y)
 }
 
-/// 見分けにくい一文字の候補に付ける目印。半角と全角は、同じ文字の両方が一覧にある時だけ付ける
+/// 見分けにくい候補に付ける目印。半角と全角は、同じ文字の両方が一覧にある時だけ付ける
 func candidateNotes(_ candidates: [String]) -> [String?] {
-    /// ！ から ～ までの全角なら、対応する半角
+    /// 全部が全角の英数字か記号（！ から ～ まで）なら、対応する半角
     func half(_ text: String) -> String? {
-        guard text.unicodeScalars.count == 1, let code = text.unicodeScalars.first?.value,
-              (0xFF01...0xFF5E).contains(code) else { return nil }
-        return UnicodeScalar(code - 0xFEE0).map(String.init)
+        let scalars = text.unicodeScalars
+        guard !scalars.isEmpty, scalars.allSatisfy({ (0xFF01...0xFF5E).contains($0.value) }) else { return nil }
+        return String(String.UnicodeScalarView(scalars.compactMap { UnicodeScalar($0.value - 0xFEE0) }))
     }
     let all = Set(candidates)
     let halves = Set(all.compactMap(half))

@@ -57,6 +57,20 @@ func symbolCandidates(_ symbol: String, others: [String], plainLast: Bool) -> [S
     return plainLast ? all.filter { $0 != symbol } + [symbol] : all
 }
 
+/// 記号だけを変換する時、全角の候補がなければ 2 番目に足す。エンジンは {} や <> の全角を返さないため
+/// 逆回りの時は、最後にある元の文字の手前に入れる
+func addingFullWidth(_ texts: [String], for romaji: String, plainLast: Bool) -> [String] {
+    let scalars = romaji.unicodeScalars
+    guard !texts.isEmpty, !scalars.isEmpty,
+          scalars.allSatisfy({ (0x21...0x7E).contains($0.value) && !$0.properties.isAlphabetic && $0.properties.numericType == nil })
+    else { return texts }
+    let full = String(String.UnicodeScalarView(scalars.compactMap { UnicodeScalar($0.value + 0xFEE0) }))
+    guard !texts.contains(full) else { return texts }
+    var result = texts
+    result.insert(full, at: plainLast ? texts.count - 1 : 1)
+    return result
+}
+
 func selfTest() -> Bool {
     let lengths: [(String, Int)] = [
         ("asita", 5), ("今日はasita", 5), ("foo bar", 3), ("a\nkyou", 4),
@@ -151,18 +165,27 @@ func selfTest() -> Bool {
         ("[", ["「"], false, nil), ("a.", [], false, nil), ("..", [], false, nil),
     ]
     let failedSymbols = symbols.filter { symbolCandidates($0.0, others: $0.1, plainLast: $0.2) != $0.3 }.map { "\($0)" }
+    // 元の候補、打った文字、逆回りか、全角を足した並び
+    let widths: [([String], String, Bool, [String])] = [
+        (["{}", "()"], "{}", false, ["{}", "｛｝", "()"]), (["()", "{}"], "{}", true, ["()", "｛｝", "{}"]),
+        (["!?"], "!?", false, ["!?", "！？"]), (["!?"], "!?", true, ["！？", "!?"]),
+        (["「」", "［］", "[]"], "[]", false, ["「」", "［］", "[]"]),
+        (["3.14"], "3.14", false, ["3.14"]), (["a/b"], "a/b", false, ["a/b"]), (["12"], "12", false, ["12"]),
+    ]
+    let failedWidths = widths.filter { addingFullWidth($0.0, for: $0.1, plainLast: $0.2) != $0.3 }.map { "\($0)" }
     // 候補と、付く目印
     let notes: [([String], [String?])] = [
         (["。", "．", "."], [nil, "全角", "半角"]), (["ー", "－", "-"], ["長音", "全角", "半角"]),
+        (["()", "（）", "「」"], ["半角", "全角", nil]), (["３.14", "3.14"], [nil, nil]),
         (["〜", "~"], [nil, nil]), (["．", "。"], [nil, nil]), (["明日", "あした", "asita"], [nil, nil, nil]),
     ]
     let failedNotes = notes.filter { candidateNotes($0.0) != $0.1 }.map { "\($0)" }
     let failedClauses = clauseTests()
     let logs = logTests()
     let failed = failedLengths + failedRomaji + failedSettings + failedKeys + failedSteps + failedArranged
-        + failedActions + failedOrigins + failedAnchors + failedClauses.failed + logs.failed + failedSymbols + failedNotes
+        + failedActions + failedOrigins + failedAnchors + failedClauses.failed + logs.failed + failedSymbols + failedNotes + failedWidths
     let count = lengths.count + romaji.count + settings.count + keys.count + steps.count + arranged.count
-        + actions.count + origins.count + anchors.count + failedClauses.count + logs.count + symbols.count + notes.count
+        + actions.count + origins.count + anchors.count + failedClauses.count + logs.count + symbols.count + notes.count + widths.count
     print(failed.isEmpty ? "selftest OK (\(count))" : "selftest NG: \(failed)")
     return failed.isEmpty
 }

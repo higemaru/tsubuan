@@ -92,7 +92,7 @@ final class Converter: @unchecked Sendable {
         let texts = arrangeCandidates(
             results.map(\.text), plain: [hiragana, katakana, romaji], limit: maxCandidates, plainLast: plainLast
         )
-        return Conversions(texts: texts, clauses: clauses)
+        return Conversions(texts: addingFullWidth(texts, for: romaji, plainLast: plainLast), clauses: clauses)
     }
 
     /// 単語の並びを、エンジンの判定で文節にまとめる
