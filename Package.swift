@@ -1,9 +1,9 @@
-// swift-tools-version: 6.1
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
     name: "Tsubuan",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS("15.6")],
     dependencies: [
         // 1.0 までは破壊的変更がありうるので、動作を確かめたコミットに固定する
         .package(
