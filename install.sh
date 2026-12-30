@@ -62,6 +62,7 @@ build() {
     rm -rf "$APP"
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
     cp src/Info.plist "$APP/Contents/Info.plist"
+    cp assets/icon.tiff "$APP/Contents/Resources/"
     cp "$bin/$NAME" "$APP/Contents/MacOS/"
     cp -R "$bin"/*.bundle "$APP/Contents/Resources/"
     cp -R "$bin/ZenzBackend.framework" "$APP/Contents/Frameworks/"
