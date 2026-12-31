@@ -25,17 +25,19 @@ write_config() {
     if [ -e "$CONFIG" ]; then return; fi
     mkdir -p "$(dirname "$CONFIG")"
     cat > "$CONFIG" <<'EOF'
-# 書き換えたら、次のキー入力から効く
+# 書き換えたら、次のキー入力から有効
 
-# 変換キー。ctrl / opt / shift / cmd と文字を + でつなぐ。カンマ区切りで複数書ける
-# 例: ctrl+;, opt+space, opt+j（カンマは comma と書く。Shift で出す記号は ctrl+shift+3 のように書く）
+# 変換キー。ctrl / opt / shift / cmd と文字を + でつなぐ。カンマ区切りで複数設定可能
+# カンマは comma。Shift で入力する記号は、shift と元のキーで記述する。例えば Ctrl+# は ctrl+shift+3
+# 2 キーのコンビネーションで Shift が使えるのは shift+space のみ
+# 例: ctrl+;, opt+space, opt+j, ctrl+comma, ctrl+shift+3
 convert_key = ctrl+;
 
 # 無変換キー。漢字にせず、ひらがな、カタカナ、全角にする。書き方は変換キーと同じ。使わない時は none
 nonconvert_key = ctrl+opt+;
 
-# ログ（~/Library/Logs/tsubuan.log）に残す種類。debug / info / warn / error のどれか。指定したものより重いものも残る
-# うまく動かない時は、debug にして調べる
+# ログ（~/Library/Logs/tsubuan.log）に残す種類。debug / info / warn / error のいずれかを指定
+# 指定したものと、それより重要な事象が記録される。うまく動かない時は、debug にして調べる
 log_level = warn
 EOF
     echo "設定ファイルを作成しました: $CONFIG"
