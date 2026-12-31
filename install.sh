@@ -31,6 +31,9 @@ write_config() {
 # 例: ctrl+;, opt+space, opt+j（カンマは comma と書く。Shift で出す記号は ctrl+shift+3 のように書く）
 convert_key = ctrl+;
 
+# 無変換キー。漢字にせず、ひらがな、カタカナ、全角にする。書き方は変換キーと同じ。使わない時は none
+nonconvert_key = ctrl+opt+;
+
 # ログ（~/Library/Logs/tsubuan.log）に残す種類。debug / info / warn / error のどれか。指定したものより重いものも残る
 # うまく動かない時は、debug にして調べる
 log_level = warn

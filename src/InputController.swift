@@ -28,6 +28,8 @@ final class TsubuanInputController: IMKInputController {
         let splits: [String: [Clause]]
         /// 変換の手がかりに渡した、直前の文章
         let context: String
+        /// 無変換キーで変換したか
+        let isNonconvert: Bool
         /// 文節を選んでいる間だけ入る。その間、文全体の候補（candidates）は使わない
         var clauses: ClauseList?
         var text: String { clauses?.text ?? candidates[index] }
@@ -48,7 +50,7 @@ final class TsubuanInputController: IMKInputController {
         let hasModifier = !event.modifierFlags.intersection([.control, .command, .option, .shift]).isEmpty
         let key = KeyCombo(event: event)
         let settings = hasModifier ? Settings.load() : nil
-        guard let settings, let step = settings.step(for: key) else {
+        guard let settings, let action = settings.action(for: key) else {
             if isComposing, let client = sender as? IMKTextInput,
                let action = CandidateAction(keyCode: event.keyCode, key: key), perform(action, client: client) {
                 return true
@@ -56,7 +58,7 @@ final class TsubuanInputController: IMKInputController {
             commitComposing(sender as? IMKTextInput)
             finish()
             if !key.flags.subtracting(.shift).isEmpty {
-                log(.debug, "\((sender as? IMKTextInput)?.bundleIdentifier() ?? "?") [\(key.name)] キー入力を検知（変換キーに設定されていません）")
+                log(.debug, "\((sender as? IMKTextInput)?.bundleIdentifier() ?? "?") [\(key.name)] キー入力を検知（変換キーにも無変換キーにも設定されていません）")
             }
             return false
         }
@@ -64,7 +66,7 @@ final class TsubuanInputController: IMKInputController {
             log(.error, "? 入力中のアプリが分かりません")
             return false
         }
-        if !convert(client, key: key, step: step) { NSSound.beep() }
+        if !convert(client, key: key, action: action) { NSSound.beep() }
         return true
     }
 
@@ -141,6 +143,11 @@ final class TsubuanInputController: IMKInputController {
         }
         var next = current
         next.index = (next.index + step + next.candidates.count) % next.candidates.count
+        showList(next, replacing: current, client: client, app: app)
+    }
+
+    /// current を next に替えて、変換中の文字として出し、一覧を出す
+    private func showList(_ next: Conversion, replacing current: Conversion, client: IMKTextInput, app: String) {
         if anchor == nil { anchor = findAnchor(current, client: client, app: app) }
         let note = "\(app) 候補 \(next.index + 1)/\(next.candidates.count)"
         guard let anchor else {
@@ -224,8 +231,35 @@ final class TsubuanInputController: IMKInputController {
         return found
     }
 
-    /// step は候補を送る向き（1 か -1）
-    private func convert(_ client: IMKTextInput, key: KeyCombo, step: Int) -> Bool {
+    /// 打ったローマ字の候補を作る。逆回りの時は、最後の候補（元のローマ字）にいるとみなし、その一つ前から始める
+    private func makeConversion(_ romaji: String, at location: Int, context: String?, action: ConvertAction) -> Conversion {
+        let converted = action.isNonconvert
+            ? Converter.shared.nonconvert(romaji)
+            : Converter.shared.candidates(for: romaji, leftContext: context, plainLast: action.step < 0)
+        return Conversion(
+            location: location, original: romaji, candidates: converted.texts,
+            index: action.step > 0 ? 0 : max(0, converted.texts.count - 2),
+            splits: converted.clauses, context: context ?? "", isNonconvert: action.isNonconvert
+        )
+    }
+
+    /// 変換した直後に、もう一度キーが押された時。同じ種類のキーなら隣の候補へ、
+    /// 変換と無変換が替わったら、元のローマ字からやり直す
+    private func advance(_ current: Conversion, action: ConvertAction, client: IMKTextInput, app: String) {
+        if current.isNonconvert == action.isNonconvert {
+            move(current, by: action.step, client: client, app: app)
+            return
+        }
+        let context = current.context.isEmpty ? nil : current.context
+        let next = makeConversion(current.original, at: current.location, context: context, action: action)
+        if isComposing {
+            showList(next, replacing: current, client: client, app: app)
+        } else {
+            replace(current.range, with: next, client: client, note: "\(app) 切り替え 候補 \(next.index + 1)/\(next.candidates.count)")
+        }
+    }
+
+    private func convert(_ client: IMKTextInput, key: KeyCombo, action: ConvertAction) -> Bool {
         let bundleID = client.bundleIdentifier() ?? "?"
         let app = "\(bundleID) [\(key.name)]"
         guard Converter.shared.isReady else {
@@ -233,7 +267,7 @@ final class TsubuanInputController: IMKInputController {
             return false
         }
         if isComposing, let last {
-            move(last, by: step, client: client, app: app)
+            advance(last, action: action, client: client, app: app)
             return true
         }
         let selection = client.selectedRange()
@@ -244,7 +278,7 @@ final class TsubuanInputController: IMKInputController {
 
         // 変換した直後で、文字もカーソルも動いていなければ、隣の候補へ
         if let last, isUntouched(last, client: client) {
-            move(last, by: step, client: client, app: app)
+            advance(last, action: action, client: client, app: app)
             return true
         }
         finish()
@@ -284,19 +318,13 @@ final class TsubuanInputController: IMKInputController {
         let context = noContextApps.contains(bundleID) ? nil : before
 
         let began = ContinuousClock.now
-        let converted = Converter.shared.candidates(for: romaji, leftContext: context, plainLast: step < 0)
-        let candidates = converted.texts
+        let next = makeConversion(romaji, at: scan.location + split, context: context, action: action)
         let elapsed = (ContinuousClock.now - began) / .milliseconds(1)
-        // 逆回りの時は、最後の候補（元のローマ字）にいるとみなし、その一つ前のカタカナから始める
-        let index = step > 0 ? 0 : max(0, candidates.count - 2)
         replace(
             NSRange(location: scan.location + split, length: length),
-            with: Conversion(
-                location: scan.location + split, original: romaji, candidates: candidates, index: index,
-                splits: converted.clauses, context: context ?? ""
-            ),
+            with: next,
             client: client,
-            note: "\(app) 変換 \(length) 文字 \(Int(elapsed))ms 候補 \(index + 1)/\(candidates.count)"
+            note: "\(app) \(action.isNonconvert ? "無変換" : "変換") \(length) 文字 \(Int(elapsed))ms 候補 \(next.index + 1)/\(next.candidates.count)"
         )
         return true
     }
@@ -327,7 +355,7 @@ final class TsubuanInputController: IMKInputController {
         // 読み直して、本当に置き換わったかを確かめる（反映が遅れるアプリがあるので、少し待つ）
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             // 待つ間に次の候補へ進んでいたら、比べる意味がない
-            guard let now = self?.last, now.location == next.location, now.index == next.index else { return }
+            guard let now = self?.last, now.location == next.location, now.text == next.text else { return }
             let ok = client.attributedSubstring(from: next.range)?.string == next.text
             log(ok ? .info : .warn, "\(note) \(ok ? "OK" : mismatch)")
         }

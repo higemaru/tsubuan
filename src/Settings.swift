@@ -43,18 +43,31 @@ struct KeyCombo: Hashable {
     }
 }
 
+/// 押したキーの働き。step は候補を送る向き（1 か -1）
+struct ConvertAction: Equatable {
+    var step: Int
+    /// 無変換。漢字にせず、かなと全角だけを候補にする
+    var isNonconvert = false
+}
+
 struct Settings {
     var convertKeys: Set<KeyCombo> = [KeyCombo(modifiers: .control, character: ";")]
+    /// 空なら、無変換は使わない
+    var nonconvertKeys: Set<KeyCombo> = [KeyCombo(modifiers: [.control, .option], character: ";")]
     var logLevel = LogLevel.warn
     /// 読めなかった行や値。ログに出す
     var problems: [String] = []
 
-    /// 候補を送る向き。変換キーなら 1、それに Shift を足したキーなら -1、どちらでもなければ nil
-    func step(for key: KeyCombo) -> Int? {
-        if convertKeys.contains(key) { return 1 }
+    /// 変換キーと無変換キーの働き。Shift を足すと逆回り。どれでもなければ nil
+    /// 設定が重なったら、設定に書いてあるキーを逆回りより優先し、その中では変換を優先する
+    func action(for key: KeyCombo) -> ConvertAction? {
+        func find(_ key: KeyCombo, step: Int) -> ConvertAction? {
+            if convertKeys.contains(key) { return ConvertAction(step: step) }
+            return nonconvertKeys.contains(key) ? ConvertAction(step: step, isNonconvert: true) : nil
+        }
+        if let action = find(key, step: 1) { return action }
         guard key.flags.contains(.shift) else { return nil }
-        let base = KeyCombo(modifiers: key.flags.subtracting(.shift), character: key.character)
-        return convertKeys.contains(base) ? -1 : nil
+        return find(KeyCombo(modifiers: key.flags.subtracting(.shift), character: key.character), step: -1)
     }
 
     static let url = FileManager.default.homeDirectoryForCurrentUser
@@ -80,14 +93,21 @@ struct Settings {
             if body.isEmpty { continue }
             let pair = body.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             switch (pair.first, pair.count) {
-            case ("convert_key", 2):
+            case ("nonconvert_key", 2) where pair[1].lowercased() == "none":
+                settings.nonconvertKeys = []
+            case ("convert_key", 2), ("nonconvert_key", 2):
                 let names = pair[1].split(separator: ",").map(String.init)
                 let keys = names.compactMap(KeyCombo.init(name:))
                 if keys.count != names.count || keys.isEmpty {
                     settings.problems.append("L\(number + 1): 利用できないキーが指定されています")
                 }
                 // 全部読めない時は、変換できなくならないように既定値のままにする
-                if !keys.isEmpty { settings.convertKeys = Set(keys) }
+                if keys.isEmpty { continue }
+                if pair[0] == "convert_key" {
+                    settings.convertKeys = Set(keys)
+                } else {
+                    settings.nonconvertKeys = Set(keys)
+                }
             case ("log_level", 2):
                 if let level = LogLevel(rawValue: pair[1].lowercased()) {
                     settings.logLevel = level

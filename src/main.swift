@@ -53,13 +53,15 @@ case "--register":
     print(status == noErr ? "入力ソースとして登録しました" : "入力ソース登録に失敗: \(status)")
     exit(status == noErr ? 0 : 1)
 
-case "--convert":
+case "--convert", "--nonconvert":
     // 動作確認用。例: Tsubuan --convert asitahakittoiihininaru
     Converter.shared.warmUp {
         print("モデル: \(Converter.shared.hasModel ? "あり" : "なし（辞書だけで変換）")")
         for romaji in arguments.dropFirst() {
             let began = ContinuousClock.now
-            let candidates = Converter.shared.candidates(for: romaji, leftContext: nil).texts
+            let converter = Converter.shared
+            let candidates = arguments.first == "--nonconvert"
+                ? converter.nonconvert(romaji).texts : converter.candidates(for: romaji, leftContext: nil).texts
             let elapsed = Int((ContinuousClock.now - began) / .milliseconds(1))
             print("\(romaji) (\(elapsed)ms) → \(candidates.joined(separator: " | "))")
         }

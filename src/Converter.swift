@@ -48,6 +48,13 @@ final class Converter: @unchecked Sendable {
         queue.sync { convert(romaji, leftContext: leftContext, plainLast: plainLast) }
     }
 
+    /// 無変換の候補。エンジンの変換は使わない
+    func nonconvert(_ romaji: String) -> Conversions {
+        let hiragana = Self.composing(romaji).convertTarget
+        let texts = nonconvertCandidates(hiragana: hiragana, katakana: Self.katakana(hiragana), romaji: romaji)
+        return Conversions(texts: texts, clauses: [:])
+    }
+
     /// 文節の候補を、よい順に返す。空にはならない。前後の文章を手がかりにする
     func clauseCandidates(for reading: String, left: String, right: String) -> [String] {
         queue.sync {
@@ -62,14 +69,19 @@ final class Converter: @unchecked Sendable {
         }
     }
 
+    private static func composing(_ romaji: String) -> ComposingText {
+        var composing = ComposingText()
+        composing.insertAtCursorPosition(normalizeRomaji(romaji), inputStyle: .roman2kana)
+        return composing
+    }
+
     private static func katakana(_ hiragana: String) -> String {
         hiragana.applyingTransform(.hiraganaToKatakana, reverse: false) ?? hiragana
     }
 
     private func convert(_ romaji: String, leftContext: String?, plainLast: Bool = false) -> Conversions {
         guard let engine else { return Conversions(texts: [romaji], clauses: [:]) }
-        var composing = ComposingText()
-        composing.insertAtCursorPosition(normalizeRomaji(romaji), inputStyle: .roman2kana)
+        let composing = Self.composing(romaji)
         let hiragana = composing.convertTarget
         let katakana = Self.katakana(hiragana)
         let results = requestAll(composing, reading: katakana, engine: engine, left: leftContext, right: nil)

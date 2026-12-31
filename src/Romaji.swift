@@ -55,6 +55,20 @@ func arrangeCandidates(_ texts: [String], plain: [String], limit: Int, plainLast
     return head + plain.filter { seen.insert($0).inserted }
 }
 
+/// 半角の英数字と記号を、全角にする
+func fullWidth(_ text: String) -> String {
+    String(String.UnicodeScalarView(text.unicodeScalars.map {
+        (0x21...0x7E).contains($0.value) ? UnicodeScalar($0.value + 0xFEE0)! : $0
+    }))
+}
+
+/// 無変換の候補。ひらがな、カタカナ、全角、元のローマ字の順。
+/// かなにならないもの（NHK など）は、全角から始まる
+func nonconvertCandidates(hiragana: String, katakana: String, romaji: String) -> [String] {
+    var seen: Set = [romaji]
+    return [hiragana, katakana, fullWidth(romaji)].filter { seen.insert($0).inserted } + [romaji]
+}
+
 /// 記号一文字だけを変換する時の候補。前にかながないと、普通の変換では日本語の記号にならないため
 /// - 決めた候補の後ろに、エンジンの候補（絵文字など）を足す
 /// - plainLast なら、打った記号を最後に回す（逆回りは、最後が元の文字だとみなして始まる）
@@ -76,7 +90,7 @@ func addingFullWidth(_ texts: [String], for romaji: String, plainLast: Bool) -> 
     guard !texts.isEmpty, !scalars.isEmpty,
           scalars.allSatisfy({ (0x21...0x7E).contains($0.value) && !$0.properties.isAlphabetic && $0.properties.numericType == nil })
     else { return texts }
-    let full = String(String.UnicodeScalarView(scalars.compactMap { UnicodeScalar($0.value + 0xFEE0) }))
+    let full = fullWidth(romaji)
     guard !texts.contains(full) else { return texts }
     var result = texts
     result.insert(full, at: plainLast ? texts.count - 1 : 1)
@@ -109,7 +123,7 @@ func selfTest() -> Bool {
         ("log_level = on", ["ctrl+;"], 1),
         ("convert_key = f13", ["ctrl+;"], 1), ("convert_key = shift+space, f13", ["shift+space"], 1),
         ("convert_key =", ["ctrl+;"], 1), ("key = shift+space", ["ctrl+;"], 1),
-        ("convert_key = shift+j", ["ctrl+;"], 1), ("convert_key = space", ["ctrl+;"], 1),
+        ("convert_key = shift+j", ["ctrl+;"], 1), ("nonconvert_key = none", ["ctrl+;"], 0), ("nonconvert_key = f13", ["ctrl+;"], 1), ("convert_key = space", ["ctrl+;"], 1),
     ]
     let failedSettings = settings.filter {
         let result = Settings.parse($0.0)
@@ -123,14 +137,27 @@ func selfTest() -> Bool {
     let failedKeys = keys.filter {
         KeyCombo(modifiers: $0.0, character: $0.1) != KeyCombo(name: $0.2)
     }.map { "\($0)" }
-    // 設定した変換キー、押したキー、候補を送る向き
-    let steps: [(String, String, Int?)] = [
-        ("ctrl+;", "ctrl+;", 1), ("ctrl+;", "ctrl+shift+;", -1), ("opt+space", "opt+shift+space", -1),
-        ("ctrl+;, ctrl+shift+;", "ctrl+shift+;", 1), ("ctrl+shift+;", "ctrl+;", nil),
-        ("shift+space", "shift+space", 1), ("ctrl+;", "opt+shift+;", nil),
+    // 設定した変換キー、押したキー、その働き
+    let nonconvert = ConvertAction(step: 1, isNonconvert: true)
+    let steps: [(String, String, ConvertAction?)] = [
+        ("ctrl+;", "ctrl+;", .init(step: 1)), ("ctrl+;", "ctrl+shift+;", .init(step: -1)),
+        ("opt+space", "opt+shift+space", .init(step: -1)), ("ctrl+;, ctrl+shift+;", "ctrl+shift+;", .init(step: 1)),
+        ("ctrl+shift+;", "ctrl+;", nil), ("shift+space", "shift+space", .init(step: 1)), ("ctrl+;", "opt+shift+;", nil),
+        ("ctrl+;", "ctrl+opt+;", nonconvert), ("ctrl+;", "ctrl+opt+shift+;", .init(step: -1, isNonconvert: true)),
+        ("ctrl+opt+;", "ctrl+opt+;", .init(step: 1)), ("ctrl+;\nnonconvert_key = ctrl+shift+;", "ctrl+shift+;", nonconvert),
+        ("ctrl+;\nnonconvert_key = opt+j, ctrl+/", "ctrl+/", nonconvert), ("ctrl+;\nnonconvert_key = opt+j", "ctrl+opt+;", nil),
+        ("ctrl+;\nnonconvert_key = none", "ctrl+opt+;", nil), ("ctrl+;\nnonconvert_key = f13", "ctrl+opt+;", nonconvert),
     ]
     let failedSteps = steps.filter {
-        Settings.parse("convert_key = \($0.0)").step(for: KeyCombo(name: $0.1)!) != $0.2
+        Settings.parse("convert_key = \($0.0)").action(for: KeyCombo(name: $0.1)!) != $0.2
+    }.map { "\($0)" }
+    // ひらがな、カタカナ、打った文字、無変換の候補
+    let plains: [(String, String, String, [String])] = [
+        ("やま", "ヤマ", "yama", ["やま", "ヤマ", "ｙａｍａ", "yama"]), ("NHK", "NHK", "NHK", ["ＮＨＫ", "NHK"]),
+        ("ー", "ー", "-", ["ー", "－", "-"]), ("3.14", "3.14", "3.14", ["３．１４", "3.14"]),
+    ]
+    let failedPlains = plains.filter {
+        nonconvertCandidates(hiragana: $0.0, katakana: $0.1, romaji: $0.2) != $0.3
     }.map { "\($0)" }
     // エンジンの候補、plain、plainLast、並べた結果
     let kana = ["てれび", "テレビ", "terebi"]
@@ -202,9 +229,9 @@ func selfTest() -> Bool {
     let failedClauses = clauseTests()
     let logs = logTests()
     let failed = failedLengths + failedTargets + failedRomaji + failedSettings + failedKeys + failedSteps + failedArranged
-        + failedActions + failedOrigins + failedAnchors + failedClauses.failed + logs.failed + failedSymbols + failedNotes + failedWidths
+        + failedActions + failedOrigins + failedAnchors + failedClauses.failed + logs.failed + failedSymbols + failedNotes + failedWidths + failedPlains
     let count = lengths.count + targets.count + romaji.count + settings.count + keys.count + steps.count + arranged.count
-        + actions.count + origins.count + anchors.count + failedClauses.count + logs.count + symbols.count + notes.count + widths.count
+        + actions.count + origins.count + anchors.count + failedClauses.count + logs.count + symbols.count + notes.count + widths.count + plains.count
     print(failed.isEmpty ? "selftest OK (\(count))" : "selftest NG: \(failed)")
     return failed.isEmpty
 }
