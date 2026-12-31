@@ -57,7 +57,17 @@ func candidateWindowOrigin(anchor: NSRect, size: NSSize, screen: NSRect) -> NSPo
     return NSPoint(x: max(screen.minX, min(anchor.minX, screen.maxX - size.width)), y: y)
 }
 
-/// 見分けにくい候補に付ける目印。半角と全角は、同じ文字の両方が一覧にある時だけ付ける
+/// 名字や名前でよく見る異体字と、常用漢字の字体。足りない字に気づいたら、ここに足す
+private let variantKanji: [Character: Character] = [
+    "髙": "高", "﨑": "崎", "嵜": "崎", "𠮷": "吉", "邊": "辺", "邉": "辺", "濱": "浜", "濵": "浜",
+    "齋": "斎", "齊": "斉", "嶋": "島", "嶌": "島", "澤": "沢", "廣": "広", "冨": "富", "德": "徳",
+    "眞": "真", "惠": "恵", "栁": "柳", "桒": "桑", "曾": "曽", "藏": "蔵", "淺": "浅", "黑": "黒",
+    "瀨": "瀬", "峯": "峰", "瀧": "滝", "龍": "竜", "櫻": "桜", "國": "国", "榮": "栄", "條": "条",
+    "與": "与", "學": "学", "壽": "寿", "萬": "万", "彌": "弥", "靜": "静", "嶽": "岳", "兒": "児",
+    "鐵": "鉄", "豐": "豊", "繩": "縄", "傳": "伝", "邨": "村", "埜": "野",
+]
+
+/// 見分けにくい候補に付ける目印。どれも、紛らわしい相手が一覧にある時だけ付ける。「異体」は、常用漢字ではない方
 func candidateNotes(_ candidates: [String]) -> [String?] {
     /// 全部が全角の英数字か記号（！ から ～ まで）なら、対応する半角
     func half(_ text: String) -> String? {
@@ -70,7 +80,9 @@ func candidateNotes(_ candidates: [String]) -> [String?] {
     return candidates.map { text in
         if text == "ー" { return all.contains("－") ? "長音" : nil }
         if let pair = half(text) { return all.contains(pair) ? "全角" : nil }
-        return halves.contains(text) ? "半角" : nil
+        if halves.contains(text) { return "半角" }
+        let common = String(text.map { variantKanji[$0] ?? $0 })
+        return common != text && all.contains(common) ? "異体" : nil
     }
 }
 
