@@ -75,6 +75,10 @@ func candidateNotes(_ candidates: [String]) -> [String?] {
         guard !scalars.isEmpty, scalars.allSatisfy({ (0xFF01...0xFF5E).contains($0.value) }) else { return nil }
         return String(String.UnicodeScalarView(scalars.compactMap { UnicodeScalar($0.value - 0xFEE0) }))
     }
+    // スペースは、全角と半角で数が違う
+    if candidates.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0 == "\u{3000}" || $0 == " " } }) {
+        return candidates.map { $0.contains("\u{3000}") ? "全角" : "半角" }
+    }
     let all = Set(candidates)
     let halves = Set(all.compactMap(half))
     return candidates.map { text in

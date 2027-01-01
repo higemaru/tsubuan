@@ -304,7 +304,7 @@ final class TsubuanInputController: IMKInputController {
             length = trailingRomajiLength(text)
         }
         guard length > 0, !hasSelection || length == scan.length else {
-            log("\(app) 対象外: ローマ字ではありません")
+            log("\(app) 対象外: ローマ字でも半角スペースでもありません")
             return false
         }
         // 途中で切って変換すると、単語が割れる。超えたら何もしない

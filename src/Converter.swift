@@ -50,6 +50,7 @@ final class Converter: @unchecked Sendable {
 
     /// 無変換の候補。エンジンの変換は使わない
     func nonconvert(_ romaji: String) -> Conversions {
+        if let texts = spaceCandidates(romaji) { return Conversions(texts: texts, clauses: [:]) }
         let hiragana = Self.composing(romaji).convertTarget
         let texts = nonconvertCandidates(hiragana: hiragana, katakana: Self.katakana(hiragana), romaji: romaji)
         return Conversions(texts: texts, clauses: [:])
@@ -80,6 +81,7 @@ final class Converter: @unchecked Sendable {
     }
 
     private func convert(_ romaji: String, leftContext: String?, plainLast: Bool = false) -> Conversions {
+        if let texts = spaceCandidates(romaji) { return Conversions(texts: texts, clauses: [:]) }
         guard let engine else { return Conversions(texts: [romaji], clauses: [:]) }
         let composing = Self.composing(romaji)
         let hiragana = composing.convertTarget

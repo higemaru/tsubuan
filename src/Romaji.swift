@@ -5,9 +5,14 @@ let maxRomaji = 400
 /// 変換の手がかりとして渡す、直前の文章の長さ
 let maxContext = 40
 
-/// 末尾から、ASCII の印字文字（! から ~ まで。スペースは含まない）が続く長さを返す
+/// 半角スペース。Web の入力欄では、末尾のスペースが U+00A0 になることがある
+private let halfSpaces: Set<UInt16> = [0x20, 0xA0]
+
+/// 末尾から、ASCII の印字文字（! から ~ まで。スペースは含まない）が続く長さを返す。
+/// 末尾が半角スペースなら、その 1 個か 2 個だけを対象にする（全角スペース 1 個に変換するため）
 func trailingRomajiLength(_ text: String) -> Int {
-    text.utf16.reversed().prefix { (0x21...0x7E).contains($0) }.count
+    let spaces = text.utf16.reversed().prefix(2).prefix { halfSpaces.contains($0) }.count
+    return spaces > 0 ? spaces : text.utf16.reversed().prefix { (0x21...0x7E).contains($0) }.count
 }
 
 /// カーソルの前の文章を、変換するローマ字と、手がかりにする文章（同じ行の直前。行の先頭なら、直前の空でない行）に分ける
@@ -69,6 +74,12 @@ func nonconvertCandidates(hiragana: String, katakana: String, romaji: String) ->
     return [hiragana, katakana, fullWidth(romaji)].filter { seen.insert($0).inserted } + [romaji]
 }
 
+/// 半角スペースを変換する時の候補。1 個でも 2 個でも、全角 1 個にする。変換でも無変換でも同じ
+func spaceCandidates(_ text: String) -> [String]? {
+    guard (1...2).contains(text.utf16.count), text.utf16.allSatisfy(halfSpaces.contains) else { return nil }
+    return ["\u{3000}", String(repeating: " ", count: text.utf16.count)]
+}
+
 /// 記号一文字だけを変換する時の候補。前にかながないと、普通の変換では日本語の記号にならないため
 /// - 決めた候補の後ろに、エンジンの候補（絵文字など）を足す
 /// - plainLast なら、打った記号を最後に回す（逆回りは、最後が元の文字だとみなして始まる）
@@ -100,12 +111,13 @@ func addingFullWidth(_ texts: [String], for romaji: String, plainLast: Bool) -> 
 func selfTest() -> Bool {
     let lengths: [(String, Int)] = [
         ("asita", 5), ("今日はasita", 5), ("foo bar", 3), ("a\nkyou", 4),
-        ("sa-ba-,", 7), ("日本語", 0), ("asita ", 0), ("", 0), ("😀abc", 3),
+        ("sa-ba-,", 7), ("日本語", 0), ("asita ", 1), ("", 0), ("😀abc", 3),
+        ("今日は  ", 2), ("今日は   ", 2), ("❯\u{A0}  ", 2), ("a \n  ", 2), ("  asita", 5), ("今日は\u{A0}", 1), ("今日は\u{3000}", 0), ("a\n", 0),
     ]
     // カーソルの前の文章、変換するローマ字、手がかり
     let targets: [(String, String, String?)] = [
         ("asita", "asita", nil), ("今日はasita", "asita", "今日は"), ("一行目\n😀二行目 kyou", "kyou", "😀二行目 "),
-        ("今日は", "", "今日は"), (String(repeating: "あ", count: 50) + "a", "a", String(repeating: "あ", count: 40)),
+        ("今日は", "", "今日は"), ("今日は ", " ", "今日は"), ("今日は  ", "  ", "今日は"), (String(repeating: "あ", count: 50) + "a", "a", String(repeating: "あ", count: 40)),
     ]
     let failedTargets = targets.filter { splitTarget($0.0) != ($0.1, $0.2) }.map { "\($0)" }
     let romaji: [(String, String)] = [
@@ -210,6 +222,8 @@ func selfTest() -> Bool {
         ("[", ["「"], false, nil), ("a.", [], false, nil), ("..", [], false, nil),
     ]
     let failedSymbols = symbols.filter { symbolCandidates($0.0, others: $0.1, plainLast: $0.2) != $0.3 }.map { "\($0)" }
+    let spaces: [(String, [String]?)] = [(" ", ["\u{3000}", " "]), ("\u{A0}", ["\u{3000}", " "]), ("  ", ["\u{3000}", "  "]), ("   ", nil), (" a", nil), ("", nil)]
+    let failedSpaces = spaces.filter { spaceCandidates($0.0) != $0.1 }.map { "スペース: \($0)" }
     // 元の候補、打った文字、逆回りか、全角を足した並び
     let widths: [([String], String, Bool, [String])] = [
         (["{}", "()"], "{}", false, ["{}", "｛｝", "()"]), (["()", "{}"], "{}", true, ["()", "｛｝", "{}"]),
@@ -221,7 +235,7 @@ func selfTest() -> Bool {
     // 候補と、付く目印
     let notes: [([String], [String?])] = [
         (["。", "．", "."], [nil, "全角", "半角"]), (["ー", "－", "-"], ["長音", "全角", "半角"]),
-        (["()", "（）", "「」"], ["半角", "全角", nil]), (["３.14", "3.14"], [nil, nil]),
+        (["()", "（）", "「」"], ["半角", "全角", nil]), (["３.14", "3.14"], [nil, nil]), (["\u{3000}", " "], ["全角", "半角"]), (["\u{3000}", "  "], ["全角", "半角"]),
         (["山崎", "山﨑", "山咲"], [nil, "異体", nil]), (["渡辺", "渡邊", "渡邉"], [nil, "異体", "異体"]), (["髙橋"], [nil]),
         (["〜", "~"], [nil, nil]), (["．", "。"], [nil, nil]), (["明日", "あした", "asita"], [nil, nil, nil]),
     ]
@@ -229,9 +243,14 @@ func selfTest() -> Bool {
     let failedClauses = clauseTests()
     let logs = logTests()
     let failed = failedLengths + failedTargets + failedRomaji + failedSettings + failedKeys + failedSteps + failedArranged
-        + failedActions + failedOrigins + failedAnchors + failedClauses.failed + logs.failed + failedSymbols + failedNotes + failedWidths + failedPlains
-    let count = lengths.count + targets.count + romaji.count + settings.count + keys.count + steps.count + arranged.count
-        + actions.count + origins.count + anchors.count + failedClauses.count + logs.count + symbols.count + notes.count + widths.count + plains.count
+        + failedActions + failedOrigins + failedAnchors + failedClauses.failed + logs.failed + failedSymbols + failedNotes + failedWidths + failedPlains + failedSpaces
+    // 一つの長い足し算にすると、型の推論が終わらず、ビルドが失敗する
+    let counts: [Int] = [
+        lengths.count, targets.count, romaji.count, settings.count, keys.count, steps.count, arranged.count,
+        actions.count, origins.count, anchors.count, failedClauses.count, logs.count, symbols.count, notes.count,
+        widths.count, plains.count, spaces.count,
+    ]
+    let count = counts.reduce(0, +)
     print(failed.isEmpty ? "selftest OK (\(count))" : "selftest NG: \(failed)")
     return failed.isEmpty
 }
